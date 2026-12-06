@@ -3,6 +3,11 @@ from src.jobs.linkedin_job import LinkedInJob
 from config.settings import config
 from linkedin_api import Linkedin
 from urllib.parse import quote, urlencode
+from requests.cookies import RequestsCookieJar
+import logging
+import os
+
+logger = logging.getLogger(__name__)
 
 
 class LinkedinMod(Linkedin):
@@ -153,10 +158,68 @@ class LinkedinMod(Linkedin):
 
 
 
+def _build_cookie_jar(li_at, jsessionid):
+    """Build the session cookie jar linkedin_api needs from li_at + JSESSIONID."""
+    jsessionid = jsessionid.strip().strip("'")
+    if not jsessionid.startswith('"'):
+        jsessionid = f'"{jsessionid}"'
+    jar = RequestsCookieJar()
+    jar.set("li_at", li_at.strip(), domain=".www.linkedin.com", path="/")
+    jar.set("JSESSIONID", jsessionid, domain=".www.linkedin.com", path="/")
+    return jar
+
+
+_shared_api = None
+
+
+def get_linkedin_api():
+    """Return one LinkedIn client shared by every LinkedIn source.
+
+    Uses the browser session cookies (LINKEDIN_LI_AT / LINKEDIN_JSESSIONID)
+    when they are set, so no password login (and no CHALLENGE) happens.
+    Falls back to email/password login otherwise.
+    """
+    global _shared_api
+    if _shared_api is not None:
+        return _shared_api
+
+    li_at, jsessionid = config.get_linkedin_cookies()
+    if li_at and jsessionid:
+        logger.info("LinkedIn: authenticating with session cookies")
+        api = LinkedinMod("", "", cookies=_build_cookie_jar(li_at, jsessionid))
+        user_agent = os.getenv("LINKEDIN_USER_AGENT")
+        if user_agent:
+            # Match the browser that created the session so LinkedIn sees one client.
+            api.client.session.headers["user-agent"] = user_agent
+        if not _session_is_valid(api):
+            raise RuntimeError(
+                "LinkedIn session cookies were rejected (expired or logged out). "
+                "Copy fresh li_at and JSESSIONID values into .env and restart the service."
+            )
+    else:
+        logger.info("LinkedIn: no session cookies set, logging in with email/password")
+        email, password = config.get_linkedin_credentials()
+        api = LinkedinMod(email, password)
+
+    _shared_api = api
+    return api
+
+
+def _session_is_valid(api):
+    try:
+        res = api._fetch("/me")
+    except Exception as e:
+        logger.error(f"LinkedIn session check failed: {e}")
+        return False
+    if res.status_code != 200:
+        logger.error(f"LinkedIn session check returned HTTP {res.status_code}")
+        return False
+    return True
+
+
 class LinkedInSource(Source):
     def __init__(self):
-        email, password = config.get_linkedin_credentials()
-        self.api = LinkedinMod(email, password)
+        self.api = get_linkedin_api()
 
     def fetch_jobs(self, **kwargs):
         jobs_data = self.api.search_jobs(**kwargs)
