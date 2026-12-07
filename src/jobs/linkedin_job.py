@@ -117,14 +117,17 @@ class LinkedInJob(Job):
         return text
 
     def _message(self, ai, tag, detail):
-        """detail 2: everything; 1: drop the extra notes; 0: short boxes."""
+        """detail 2: everything; 1: drop the extra notes; 0: short boxes.
+
+        Order: what the job is -> what they want -> pay and costs -> visa -> how to apply.
+        Long explanations sit in collapsible boxes so the post stays easy to scan."""
         job = self._get_job_details()
         ai = ai or {}
         posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
         join = lambda items: ", ".join(escape(i) for i in items)
         est = ' <i>(estimate)</i>'
 
-        # ── Header: the four lines people scan first
+        # ── Header: the lines people scan first
         lines = [f'💼 <b>{escape(self.title)}</b>']
         if self.company:
             icon = self.COMPANY_ICONS.get(ai.get("company_type", "").lower(), "🏢")
@@ -135,16 +138,43 @@ class LinkedInJob(Job):
         if level:
             lines.append(f'🏷 {level}')
 
-        # ── About the employer (quoted, so it reads as a side note)
+        # ── About the employer (collapsed)
         about = []
         if ai.get("company_about"):
             about.append(escape(ai["company_about"] if detail else _first_sentences(ai["company_about"], 2)))
         if ai.get("company_facts"):
             about.append(f'<i>{" · ".join(escape(f) for f in ai["company_facts"])}</i>')
         if about:
-            lines += ['', f'<blockquote expandable>{(chr(10) * 2).join(about)}</blockquote>']
+            name = escape(self.company) if self.company else "the employer"
+            lines += ['', f'<blockquote expandable><b>About {name}</b>\n' + "\n".join(about) + '</blockquote>']
 
-        # ── Money: salary, take-home, living costs, what is left
+        # ── The job
+        if ai.get("role") or ai.get("responsibilities"):
+            lines += self.GAP + ['📝 <b>The job</b>']
+            if ai.get("role"):
+                lines.append(escape(ai["role"]))
+            box = []
+            if ai.get("responsibilities"):
+                tasks = ai["responsibilities"] if detail else ai["responsibilities"][:4]
+                box.append("<b>What you'll do</b>\n" + "\n".join(f'• {escape(r)}' for r in tasks))
+            if ai.get("team") and detail >= 1:
+                box.append(f'<b>Your team</b>\n{escape(ai["team"])}')
+            if box:
+                lines.append(f'<blockquote expandable>{(chr(10) * 2).join(box)}</blockquote>')
+
+        # ── What they want
+        needs = []
+        if ai.get("experience"):
+            needs.append(f'• <b>Experience:</b> {escape(ai["experience"])}')
+        if ai.get("tech"):
+            needs.append(f'• <b>Must know:</b> {join(ai["tech"])}')
+        if ai.get("nice_to_have"):
+            needs.append(f'• <b>Nice to have:</b> {join(ai["nice_to_have"])}')
+        needs += [f'• {escape(r)}' for r in ai.get("requirements") or []]
+        if needs:
+            lines += self.GAP + ['🎯 <b>What you need</b>', *needs]
+
+        # ── Pay and living costs
         money_lines, notes = [], []
         net = ai.get("net_monthly")
         if ai.get("salary"):
@@ -153,11 +183,11 @@ class LinkedInJob(Job):
             money_lines.append(f'Salary: <b>~{escape(ai["salary_estimate"])}</b>{est}')
             if ai.get("pay_estimate_basis"):
                 conf = ai.get("pay_estimate_confidence")
-                notes.append(f'<b>Salary</b>' + (f' ({conf} confidence)' if conf else '') + f': {escape(ai["pay_estimate_basis"])}')
+                notes.append('<b>Salary</b>' + (f' ({conf} confidence)' if conf else '') + f': {escape(ai["pay_estimate_basis"])}')
         if net:
-            money_lines.append(f'Take-home: <b>≈ {money_range(net[0], net[1], net[2])}</b>/month')
+            money_lines.append(f'Take-home: <b>≈ {money_range(net[0], net[1], net[2])}</b> a month')
             if ai.get("tax_rate_text"):
-                note = f'<b>Take-home:</b> after ~{ai["tax_rate_text"]} income tax and social contributions, single person.'
+                note = f'<b>Take-home:</b> salary minus about {ai["tax_rate_text"]} for income tax and social security (single person).'
                 if detail >= 2 and ai.get("tax_note"):
                     note += f' {escape(ai["tax_note"])}'
                 notes.append(note)
@@ -166,22 +196,23 @@ class LinkedInJob(Job):
             cur = living["currency"]
             total = living["without_rent"] + living["rent"]
             src = "" if living["source"] == "Numbeo" else est
-            money_lines.append(f'Living costs in {escape(living["city"])}: <b>≈ {money(total, cur)}</b>/month{src}')
-            money_lines.append(f'      ↳ rent {money(living["rent"], cur)} (1-bed, centre) + other {money(living["without_rent"], cur)}')
+            money_lines.append(f'Living costs: <b>≈ {money(total, cur)}</b> a month in {escape(living["city"])}{src}')
+            money_lines.append(f'      ↳ rent {money(living["rent"], cur)} + everything else {money(living["without_rent"], cur)}')
             if net and net[2] == cur:
-                money_lines.append(f'Left over: <b>≈ {money_range(net[0] - total, net[1] - total, cur)}</b>/month')
+                money_lines.append(f'Left after costs: <b>≈ {money_range(net[0] - total, net[1] - total, cur)}</b> a month')
             if living["source"] == "Numbeo":
                 page = escape(living.get("url") or "https://www.numbeo.com", quote=True)
-                note = f'<b>Living costs:</b> <a href="{page}">Numbeo</a> crowd-sourced prices for {escape(living["city"])}, one person.'
+                note = (f'<b>Living costs:</b> from <a href="{page}">Numbeo</a>, prices shared by people in '
+                        f'{escape(living["city"])}. One person, renting a 1-bed flat in the centre.')
             else:
-                note = '<b>Living costs:</b> AI estimate from public cost-of-living data, one person.'
+                note = '<b>Living costs:</b> AI estimate for one person, renting a 1-bed flat in the centre.'
             if detail >= 1 and living.get("rent_outside"):
-                note += f' A 1-bed outside the centre is about {money(living["rent_outside"], cur)}.'
+                note += f' Outside the centre, a 1-bed costs about {money(living["rent_outside"], cur)}.'
             if detail >= 2 and living.get("note"):
                 note += f' {escape(living["note"])}'
             notes.append(note)
         if money_lines:
-            lines += self.GAP + ['💰 <b>Money</b>', *money_lines]
+            lines += self.GAP + ['💰 <b>Pay and costs</b>', *money_lines]
 
         # ── Visa
         if ai:
@@ -192,43 +223,17 @@ class LinkedInJob(Job):
             elif ai.get("visa_outlook"):
                 line = self.OUTLOOK_TEXT[ai["visa_outlook"]] + est
                 if ai.get("visa_outlook_reason"):
-                    notes.append(f'<b>Visa outlook:</b> {escape(ai["visa_outlook_reason"])}')
+                    notes.append(f'<b>Visa chance:</b> {escape(ai["visa_outlook_reason"])}')
             else:
                 line = '➖ Not stated'
-            lines += ['', '🛂 <b>Visa</b>', line + (f' · {escape(route)}' if route else '')]
+            lines += self.GAP + ['🛂 <b>Visa</b>', line + (f' · {escape(route)}' if route else '')]
             if visa in self.VISA_TEXT and ai.get("visa_note"):
                 lines.append(f'<i>"{escape(ai["visa_note"])}"</i>')
             if route and detail >= 1 and ai.get("visa_route_note"):
                 notes.append(f'<b>{escape(route)}:</b> {escape(ai["visa_route_note"])}')
 
         if notes:
-            lines.append('<blockquote expandable>ℹ️ <b>Money &amp; visa details</b>\n\n' + '\n\n'.join(notes) + '</blockquote>')
-
-        # ── The role
-        if ai.get("role") or ai.get("responsibilities"):
-            lines += self.GAP + ['📝 <b>The role</b>']
-            if ai.get("role"):
-                lines.append(escape(ai["role"]))
-            box = []
-            if ai.get("responsibilities"):
-                tasks = ai["responsibilities"] if detail else ai["responsibilities"][:4]
-                box.append("<b>What you'll do</b>\n" + "\n".join(f'• {escape(r)}' for r in tasks))
-            if ai.get("team") and detail >= 1:
-                box.append(f'<b>Team and setting</b>\n{escape(ai["team"])}')
-            if box:
-                lines.append(f'<blockquote expandable>{(chr(10) * 2).join(box)}</blockquote>')
-
-        # ── Requirements
-        needs = []
-        if ai.get("experience"):
-            needs.append(f'• <b>Experience:</b> {escape(ai["experience"])}')
-        if ai.get("tech"):
-            needs.append(f'• <b>Must-have:</b> {join(ai["tech"])}')
-        if ai.get("nice_to_have"):
-            needs.append(f'• <b>Nice to have:</b> {join(ai["nice_to_have"])}')
-        needs += [f'• {escape(r)}' for r in ai.get("requirements") or []]
-        if needs:
-            lines += self.GAP + ['🎯 <b>Requirements</b>', *needs]
+            lines += ['', '<blockquote expandable>ℹ️ <b>How we worked these out</b>\n\n' + '\n\n'.join(notes) + '</blockquote>']
 
         # ── Perks, dates, apply
         lines += self.GAP

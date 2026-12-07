@@ -21,6 +21,11 @@ SYSTEM_PROMPT = """You screen job postings for a Telegram job channel.
 
 Decide whether the posting matches the channel's criteria, then summarise it.
 
+Writing style for every text you write: plain, simple English that a non-native speaker reads easily.
+Short sentences (about 15 words at most), everyday words, active voice. No marketing language
+("world-leading", "cutting-edge", "dynamic") and no filler. Keep the names of technologies, but explain
+other acronyms the first time (e.g. "EDA (chip-design software)"). Write numbers as "€65k–€95k", not "65-95 thousand".
+
 Criteria:
 {criteria}
 
@@ -29,8 +34,8 @@ Reply with a JSON object only, with exactly these keys:
 - "reason": one short sentence explaining the decision
 - "company_type": what kind of organisation posts the job: one of "Company", "Startup", "University", "Research institute", "Government", "Non-profit", "Recruitment agency".
 - "company_tagline": what the organisation does in at most 6 words (e.g. "Chip-design software (EDA)", "National science agency", "GPU cloud provider").
-- "company_about": a detailed paragraph of 4 to 6 sentences (about 80-120 words) for a job seeker who has never heard of the organisation: what it does and its industry or research field; whether it is a commercial business, a research organisation or public body; its main products, services or research areas; who its customers or users are; its size and position in its market; and why it needs people like this (e.g. what it uses its compute or infrastructure for). Use the posting and well-known public facts. If it is a recruitment agency hiring for a client, describe the client as far as the posting reveals. "" if unknown.
-- "company_facts": a JSON array of up to 5 short well-known facts that help a job seeker judge the employer, e.g. "HQ: Sunnyvale, USA", "~20,000 employees", "Listed on NASDAQ", "Founded 1986", "Part of the University of Edinburgh". Only facts you are confident about; empty array if none.
+- "company_about": 2 or 3 short sentences (at most about 50 words) for a job seeker who has never heard of the organisation: what it does and for whom, whether it is a business, a research body or a public body, and why it needs people for this role (e.g. what it uses its computers for). Use the posting and well-known public facts. Do not repeat the facts listed in "company_facts". If it is a recruitment agency hiring for a client, describe the client as far as the posting reveals. "" if unknown.
+- "company_facts": a JSON array of up to 4 short well-known facts that help a job seeker judge the employer, e.g. "HQ: Sunnyvale, USA", "~20,000 employees", "Listed on NASDAQ", "Founded 1986", "Part of the University of Edinburgh". Only facts you are confident about; empty array if none.
 - "role": one line (at most about 20 words) on what the person will actually do. Do not repeat the title, company or location.
 - "responsibilities": a JSON array of 5 to 8 main day-to-day responsibilities, each at most about 20 words, starting with a verb, specific about the systems and tools involved.
 - "team": 1 to 3 sentences (at most about 60 words) on the team, project or environment the person joins (e.g. size and kind of the clusters, the users they support, who they report to, on-call or travel), as far as the posting tells; "" if it says nothing.
@@ -148,7 +153,7 @@ class JobAnalyzer:
             "company_type": _text(data.get("company_type")),
             "company_tagline": _text(data.get("company_tagline")),
             "company_about": _text(data.get("company_about")),
-            "company_facts": _list(data.get("company_facts"))[:5],
+            "company_facts": _list(data.get("company_facts"))[:4],
             "role": _text(data.get("role")),
             "responsibilities": _list(data.get("responsibilities"))[:8],
             "team": _text(data.get("team")),
