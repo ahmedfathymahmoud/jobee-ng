@@ -59,7 +59,7 @@ class JobBot:
                 save_posted_job(job.id, rejected_table)
             return
 
-        summary = None
+        ai = None
         if self.analyzer:
             try:
                 verdict = self.analyzer.analyze(job.title, job.company, job.location, job.description)
@@ -75,10 +75,10 @@ class JobBot:
                     save_posted_job(job.id, rejected_table)
                 return
             self.logger.info(f"Accepted job {job.id} ({job.title}): {verdict['reason']}")
-            summary = verdict["summary"]
+            ai = verdict
 
         tag = re.sub(r'\W+', '_', self.name).strip('_')
-        text = job.message(summary, tag=tag)
+        text = job.message(ai, tag=tag)
         buttons = job.buttons() if hasattr(job, "buttons") else None
         for channel, table, _ in pending:
             if channel.post_txt(text, buttons):

@@ -23,7 +23,18 @@ Criteria:
 Reply with a JSON object only, with exactly these keys:
 - "relevant": true if the posting matches the criteria, otherwise false
 - "reason": one short sentence explaining the decision
-- "summary": a JSON array of 3 to 4 strings, one short line each (at most about 18 words), plain text with no markdown or bullets, in this order: what the role does; the key skills or experience required; then notable details such as seniority, contract type, salary, travel or relocation/visa support. Do not repeat the title, company or location, which are shown separately. Only include details the posting states, and never write that something is "not disclosed" or "not mentioned"."""
+- "role": one line (at most about 20 words) on what the person will actually do. Do not repeat the title, company or location.
+- "requirements": a JSON array of 3 to 5 key requirements, most important first, each at most about 12 words: must-have skills and technologies, years of experience, degree, languages, security clearance or citizenship.
+- "visa_sponsorship": "yes" only if the posting explicitly offers visa or work-permit sponsorship; "no" if it says sponsorship is not available or candidates must already have the right to work there (citizenship, permanent residency, existing work permit, or a security clearance that requires citizenship); otherwise "not mentioned". Statements such as "a valid work permit is required for non-EU citizens", "applicants must be eligible to work in the UK", "no sponsorship" or "must be a US citizen" all mean "no". Generic equal-opportunity text about not discriminating by citizenship means nothing. Being on-site, in a given country or "must relocate" is not a visa statement.
+- "relocation": "yes" only if the posting explicitly offers relocation support or a relocation package; "no" if it explicitly rules it out; otherwise "not mentioned".
+- "visa_note": a few words quoting the relevant condition when visa or relocation is "yes" or "no" (e.g. "must hold UK right to work", "relocation package to Munich"), otherwise "".
+- "details": one short line with other notable facts that are stated: seniority, contract type, salary, travel, start date. Use "" if none.
+Fill every key even when "relevant" is false. Only use information the posting states; never guess."""
+
+# Visa/relocation details often sit at the end of a posting; keep those sentences
+# even when the description is cut to MAX_DESCRIPTION_CHARS.
+VISA_KEYWORDS = ("visa", "sponsor", "relocat", "work permit", "right to work", "work authori",
+                 "citizen", "permanent resident", "clearance", "eligible to work")
 
 USER_PROMPT = """Title: {title}
 Company: {company}
@@ -38,7 +49,7 @@ class LLMError(Exception):
 
 
 class JobAnalyzer:
-    """Asks the model whether a job matches the criteria and for a 3-4 line summary."""
+    """Asks the model whether a job matches the criteria and for a structured summary."""
 
     def __init__(self, criteria=None):
         self.base_url, self.api_key, self.model = config.get_llm_settings()
@@ -50,9 +61,7 @@ class JobAnalyzer:
         return bool(base_url and api_key and model)
 
     def analyze(self, title, company, location, description):
-        description = (description or "").strip()
-        if len(description) > MAX_DESCRIPTION_CHARS:
-            description = description[:MAX_DESCRIPTION_CHARS] + " [...]"
+        description = _shorten(description)
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT.format(criteria=self.criteria)},
             {"role": "user", "content": USER_PROMPT.format(
@@ -67,14 +76,19 @@ class JobAnalyzer:
         relevant = data.get("relevant")
         if isinstance(relevant, str):
             relevant = relevant.strip().lower() == "true"
-        summary = data.get("summary") or ""
-        if isinstance(summary, list):
-            summary = "\n".join(str(line) for line in summary)
-        lines = [l.strip(" -•*\t") for l in str(summary).splitlines() if l.strip()]
+        requirements = data.get("requirements") or []
+        if isinstance(requirements, str):
+            requirements = requirements.splitlines()
+        requirements = [str(r).strip(" -•*\t") for r in requirements if str(r).strip(" -•*\t")]
         return {
             "relevant": bool(relevant),
-            "reason": str(data.get("reason", "")).strip(),
-            "summary": "\n".join(lines[:4]),
+            "reason": _text(data.get("reason")),
+            "role": _text(data.get("role")),
+            "requirements": requirements[:5],
+            "visa_sponsorship": _yes_no(data.get("visa_sponsorship")),
+            "relocation": _yes_no(data.get("relocation")),
+            "visa_note": _text(data.get("visa_note")),
+            "details": _text(data.get("details")),
         }
 
     def _chat(self, messages):
@@ -124,3 +138,34 @@ def _retry_after(res, default):
         return min(float(res.headers.get("retry-after")) + 1, 120)
     except (TypeError, ValueError):
         return default
+
+
+def _text(value):
+    return " ".join(str(value or "").split())
+
+
+def _yes_no(value):
+    """Normalise the model's answer to "yes", "no" or "not mentioned"."""
+    if value is True:
+        return "yes"
+    if value is False:
+        return "no"
+    value = _text(value).lower()
+    if value.startswith("yes"):
+        return "yes"
+    if value.startswith("no") and not value.startswith("not"):
+        return "no"
+    return "not mentioned"
+
+
+def _shorten(description):
+    description = (description or "").strip()
+    if len(description) <= MAX_DESCRIPTION_CHARS:
+        return description
+    head, rest = description[:MAX_DESCRIPTION_CHARS], description[MAX_DESCRIPTION_CHARS:]
+    sentences = [s.strip() for s in rest.replace("\n", ". ").split(". ") if s.strip()]
+    keep = [s for s in sentences if any(k in s.lower() for k in VISA_KEYWORDS)]
+    text = head + " [...]"
+    if keep:
+        text += "\n\nLater in the posting:\n" + "\n".join(keep)[:1000]
+    return text

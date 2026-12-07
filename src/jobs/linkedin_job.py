@@ -72,8 +72,10 @@ class LinkedInJob(Job):
             row.append({"text": "🔗 LinkedIn", "url": self.linkedin_url})
         return [row]
 
-    def message(self, summary=None, tag=None):
-        """Telegram message (HTML parse mode); includes the AI summary when given."""
+    VISA_ICONS = {"yes": "✅ Yes", "no": "❌ No", "not mentioned": "➖ Not mentioned"}
+
+    def message(self, ai=None, tag=None):
+        """Telegram message (HTML parse mode); includes the AI summary (lib.llm result) when given."""
         job = self._get_job_details()
         posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
 
@@ -86,9 +88,21 @@ class LinkedInJob(Job):
         lines.append(f'📍 {place}')
         lines.append(f'🗓 Posted {posted.strftime("%-d %b %Y, %H:%M")} UTC')
 
-        if summary:
-            lines += ['', '<b>About the role</b>']
-            lines += [f'• {escape(line)}' for line in summary.splitlines() if line.strip()]
+        if ai:
+            if ai.get("role"):
+                lines += ['', '<b>About the role</b>', escape(ai["role"])]
+            if ai.get("requirements"):
+                lines += ['', '<b>Key requirements</b>']
+                lines += [f'• {escape(r)}' for r in ai["requirements"]]
+            lines += [
+                '',
+                f'🛂 <b>Visa sponsorship:</b> {self.VISA_ICONS.get(ai.get("visa_sponsorship"), "➖ Not mentioned")}',
+                f'✈️ <b>Relocation:</b> {self.VISA_ICONS.get(ai.get("relocation"), "➖ Not mentioned")}',
+            ]
+            if ai.get("visa_note"):
+                lines.append(f'<i>{escape(ai["visa_note"])}</i>')
+            if ai.get("details"):
+                lines += ['', f'ℹ️ {escape(ai["details"])}']
 
         label, url = self._apply_info(job)
         lines += ['', f'👉 <a href="{escape(url, quote=True)}">{label}</a>']

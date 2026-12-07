@@ -46,7 +46,7 @@ LINKEDIN_USER_AGENT='<User-Agent of the browser that created the session>'
 LINKEDIN_EMAIL=
 LINKEDIN_PASSWORD=
 
-# Optional: AI filter + 3-4 line summary with any OpenAI-compatible API
+# Optional: AI filter + job summary with any OpenAI-compatible API
 LLM_BASE_URL=https://api.groq.com/openai/v1
 LLM_MODEL=openai/gpt-oss-120b
 LLM_API_KEY=<api key>
@@ -60,8 +60,9 @@ rejected, copy fresh ones into `.env` and restart the service.
 ## AI filter and summary
 
 When `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` are set, every new job is sent to the model,
-which decides whether it matches the bot's criteria and writes a 3-4 line summary that is added
-to the Telegram post. Write the criteria in plain language per bot in `config/config.yaml`:
+which decides whether it matches the bot's criteria and writes a short summary for the Telegram post:
+what the role does, the key requirements, whether visa sponsorship and relocation are offered
+(yes / no / not mentioned) and other stated details such as seniority or salary. Write the criteria in plain language per bot in `config/config.yaml`:
 
 ```yaml
   - name: 'HPC'
