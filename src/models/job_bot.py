@@ -78,11 +78,16 @@ class JobBot:
                 return
             self.logger.info(f"Accepted job {job.id} ({job.title}): {verdict['reason']}")
             ai = verdict
-            if cost_of_living.is_configured():
-                city = (ai.get("living") or {}).get("city") or (job.location or "").split(",")[0]
-                real = cost_of_living.get_living_costs(city, getattr(job, "country", ""))
+            if cost_of_living.is_configured() and getattr(job, "workplace", "") != "Remote":
+                # Real Numbeo figures replace the AI estimate: the AI's nearest large city first
+                # (Numbeo has no page for small towns), then the place named in the job's location.
+                guess = ai.get("living") or {}
+                cities = [guess.get("city"), (job.location or "").split(",")[0]]
+                real = cost_of_living.get_living_costs(cities, getattr(job, "country", ""))
                 if real:
+                    real["note"] = guess.get("note", "") if guess.get("city") == real["city"] else ""
                     ai["living"] = real
+                    self.logger.info(f"Living costs for job {job.id} from Numbeo ({real['city']})")
 
         tag = re.sub(r'\W+', '_', self.name).strip('_')
         text = job.message(ai, tag=tag)

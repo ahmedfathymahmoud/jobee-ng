@@ -170,8 +170,11 @@ class LinkedInJob(Job):
             money_lines.append(f'      ↳ rent {money(living["rent"], cur)} (1-bed, centre) + other {money(living["without_rent"], cur)}')
             if net and net[2] == cur:
                 money_lines.append(f'Left over: <b>≈ {money_range(net[0] - total, net[1] - total, cur)}</b>/month')
-            note = '<b>Living costs:</b> ' + ("Numbeo, one person." if living["source"] == "Numbeo"
-                                              else "AI estimate from public cost-of-living data, one person.")
+            if living["source"] == "Numbeo":
+                page = escape(living.get("url") or "https://www.numbeo.com", quote=True)
+                note = f'<b>Living costs:</b> <a href="{page}">Numbeo</a> crowd-sourced prices for {escape(living["city"])}, one person.'
+            else:
+                note = '<b>Living costs:</b> AI estimate from public cost-of-living data, one person.'
             if detail >= 1 and living.get("rent_outside"):
                 note += f' A 1-bed outside the centre is about {money(living["rent_outside"], cur)}.'
             if detail >= 2 and living.get("note"):

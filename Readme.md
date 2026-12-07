@@ -52,7 +52,9 @@ LLM_MODEL=openai/gpt-oss-120b
 LLM_API_KEY=<api key>
 # Optional cheaper model for a quick first keep/drop check (has its own rate limits on Groq)
 LLM_SCREEN_MODEL=openai/gpt-oss-20b
-# Optional: real cost-of-living figures from the paid Numbeo API (otherwise an AI estimate is shown)
+# Cost of living comes from Numbeo's public city pages by default; set this to false to use only the AI estimate
+NUMBEO_SCRAPE=true
+# Optional: use the paid Numbeo API instead of the city pages
 NUMBEO_API_KEY=
 ```
 
@@ -87,9 +89,13 @@ The model only extracts the pay and an approximate tax rate; the take-home figur
   typical pay and whether the employer is likely to sponsor a visa, clearly labelled as AI estimates.
   They come from the model's general knowledge (no live Glassdoor lookup) and can be wrong.
 - Each post shows the cost of living in the job's city (monthly costs for one person and 1-bedroom
-  rent in the centre) and what is left of the take-home pay. With `NUMBEO_API_KEY` set, the figures
-  come from the Numbeo API (`lib/cost_of_living.py`, cached per city for 30 days); without it they are
-  an AI estimate. Numbeo's terms forbid scraping its website, so only the official API is used.
+  rent in the centre) and what is left of the take-home pay. The figures come from Numbeo
+  (`lib/cost_of_living.py`): its public city page (parsing adapted from
+  [rafaelgreca/numbeo-scraper](https://github.com/rafaelgreca/numbeo-scraper), MIT), or the paid API
+  when `NUMBEO_API_KEY` is set. Each city is fetched once and cached for 30 days, with a pause between
+  requests. Small towns without a Numbeo page use the nearest large city; when Numbeo has no data the
+  post shows an AI estimate instead. Note that Numbeo's terms of use restrict automated access to its
+  website; set `NUMBEO_SCRAPE=false` to turn the page reading off.
 - `exclude_locations` (a list of words, e.g. `Israel`) drops jobs whose location contains any of them, before the AI check.
 - Without the `LLM_*` settings the bot posts as before, with no filter or summary.
 - Rejected jobs are remembered (table `<channel>_rejected` in `jobs.db`) so they are not checked again.
