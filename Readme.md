@@ -61,8 +61,11 @@ rejected, copy fresh ones into `.env` and restart the service.
 
 When `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` are set, every new job is sent to the model,
 which decides whether it matches the bot's criteria and writes a short summary for the Telegram post:
-what the role does, the key requirements, whether visa sponsorship and relocation are offered
-(yes / no / not mentioned) and other stated details such as seniority or salary. Write the criteria in plain language per bot in `config/config.yaml`:
+what the company does, what the role does, required years of experience, key technologies,
+the salary when stated (with a rough monthly take-home estimate for that country), whether visa
+sponsorship and relocation are offered (yes / no / not mentioned) and other stated details.
+The model only extracts the pay and an approximate tax rate; the take-home figure is calculated in
+`lib/llm.py`, and it is an estimate, not tax advice. Write the criteria in plain language per bot in `config/config.yaml`:
 
 ```yaml
   - name: 'HPC'

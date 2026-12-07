@@ -81,7 +81,10 @@ class LinkedInJob(Job):
 
         lines = [f'💼 <b>{escape(self.title)}</b>']
         if self.company:
-            lines.append(f'🏢 {escape(self.company)}')
+            company = f'🏢 <b>{escape(self.company)}</b>'
+            if ai and ai.get("company_about"):
+                company += f' — {escape(ai["company_about"])}'
+            lines.append(company)
         place = escape(self.location)
         if self.workplace:
             place += f' · <i>{self.workplace}</i>'
@@ -91,11 +94,24 @@ class LinkedInJob(Job):
         if ai:
             if ai.get("role"):
                 lines += ['', '<b>About the role</b>', escape(ai["role"])]
+
+            needs = []
+            if ai.get("experience"):
+                needs.append(f'🎓 <b>Experience:</b> {escape(ai["experience"])}')
+            if ai.get("tech"):
+                needs.append(f'🛠 <b>Tech:</b> {" · ".join(escape(t) for t in ai["tech"])}')
             if ai.get("requirements"):
-                lines += ['', '<b>Key requirements</b>']
-                lines += [f'• {escape(r)}' for r in ai["requirements"]]
+                needs.append('📋 <b>Also required:</b>')
+                needs += [f'• {escape(r)}' for r in ai["requirements"]]
+            if needs:
+                lines += [''] + needs
+
+            lines.append('')
+            if ai.get("salary"):
+                lines.append(f'💰 <b>Salary:</b> {escape(ai["salary"])}')
+                if ai.get("take_home"):
+                    lines.append(f"<i>Take-home {escape(ai['take_home'])} (rough estimate)</i>")
             lines += [
-                '',
                 f'🛂 <b>Visa sponsorship:</b> {self.VISA_ICONS.get(ai.get("visa_sponsorship"), "➖ Not mentioned")}',
                 f'✈️ <b>Relocation:</b> {self.VISA_ICONS.get(ai.get("relocation"), "➖ Not mentioned")}',
             ]
