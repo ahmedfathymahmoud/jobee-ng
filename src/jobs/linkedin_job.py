@@ -119,7 +119,7 @@ class LinkedInJob(Job):
     def _message(self, ai, tag, detail):
         """detail 2: everything; 1: drop the extra notes; 0: short boxes.
 
-        Order: header (and a scam warning if any) -> pay and costs -> visa -> the job -> what they want
+        Order: header (and a scam warning if any) -> money -> visa -> the job -> what they want
         -> our take -> how to apply.
         Long explanations sit in collapsible boxes so the post stays easy to scan."""
         job = self._get_job_details()
@@ -193,7 +193,7 @@ class LinkedInJob(Job):
                 note += f' {escape(living["note"])}'
             notes.append(note)
         if money_lines:
-            lines += self.GAP + ['💰 <b>Pay and costs</b>', *money_lines]
+            lines += self.GAP + ['💰 <b>Money</b>', *money_lines]
 
         # ── Visa
         if ai:
