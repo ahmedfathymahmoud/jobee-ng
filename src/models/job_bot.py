@@ -2,7 +2,7 @@ import logging
 import re
 from lib.database import ensure_table_exists, job_already_posted, save_posted_job
 from lib.llm import LLMError
-from lib import cost_of_living
+from lib import cost_of_living, dedupe
 
 
 class JobBot:
@@ -22,7 +22,7 @@ class JobBot:
 
     def run(self):
         self.logger.info(f"Running job bot: {self.name}")
-        stats = {"posted": 0, "rejected": 0, "already_seen": 0, "errors": 0}
+        stats = {"posted": 0, "rejected": 0, "duplicates": 0, "already_seen": 0, "errors": 0}
         for source, params in self.sources:
             jobs = source.fetch_jobs(**params)
             for job in jobs:
@@ -60,6 +60,22 @@ class JobBot:
                 save_posted_job(job.id, rejected_table)
             return
 
+        # Same job already posted under another id (repost, other city, recruiter copy)?
+        # Checked before the AI step, so duplicates cost no tokens.
+        country = getattr(job, "country", "")
+        fresh = []
+        for channel, table, rejected_table in pending:
+            dup = dedupe.find_duplicate(table, job.id, job.company, job.title, country, job.description)
+            if dup:
+                self.logger.info(f"Skipped job {job.id} ({job.title}) for {table}: duplicate of job {dup[0]} ({dup[1]})")
+                save_posted_job(job.id, rejected_table)
+            else:
+                fresh.append((channel, table, rejected_table))
+        if not fresh:
+            stats["duplicates"] += 1
+            return
+        pending = fresh
+
         ai = None
         if self.analyzer:
             try:
@@ -95,6 +111,7 @@ class JobBot:
         for channel, table, _ in pending:
             if channel.post_txt(text, buttons):
                 save_posted_job(job.id, table)
+                dedupe.remember(table, job.id, job.company, job.title, country, job.description)
                 stats["posted"] += 1
                 self.logger.info(f"Posted job {job.id} to channel {table}")
             else:

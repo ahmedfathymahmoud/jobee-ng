@@ -98,5 +98,8 @@ The model only extracts the pay and an approximate tax rate; the take-home figur
   website; set `NUMBEO_SCRAPE=false` to turn the page reading off.
 - `exclude_locations` (a list of words, e.g. `Israel`) drops jobs whose location contains any of them, before the AI check.
 - Without the `LLM_*` settings the bot posts as before, with no filter or summary.
+- Duplicates are skipped before the AI check (`lib/dedupe.py`): a job is not posted again when the
+  same company, title and country, or a description that is at least 80% the same, was posted to
+  that channel in the last 30 days (reposts, the same job listed for several cities, recruiter copies).
 - Rejected jobs are remembered (table `<channel>_rejected` in `jobs.db`) so they are not checked again.
 - If the model or Telegram fails, the job is not marked as handled and is retried on the next run.
