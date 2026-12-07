@@ -23,7 +23,7 @@ Criteria:
 Reply with a JSON object only, with exactly these keys:
 - "relevant": true if the posting matches the criteria, otherwise false
 - "reason": one short sentence explaining the decision
-- "summary": a JSON array of 3 to 4 short strings, one line each, plain text with no markdown or bullets: what the role does, the key skills or experience required, and notable details such as seniority, remote/hybrid, contract type, salary or relocation/visa support. Only include details the posting states; leave out anything you would have to guess."""
+- "summary": a JSON array of 3 to 4 strings, one short line each (at most about 18 words), plain text with no markdown or bullets, in this order: what the role does; the key skills or experience required; then notable details such as seniority, contract type, salary, travel or relocation/visa support. Do not repeat the title, company or location, which are shown separately. Only include details the posting states, and never write that something is "not disclosed" or "not mentioned"."""
 
 USER_PROMPT = """Title: {title}
 Company: {company}

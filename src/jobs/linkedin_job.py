@@ -1,5 +1,5 @@
 from html import escape
-from datetime import datetime
+from datetime import datetime, timezone
 
 from src.models.job import Job
 
@@ -38,38 +38,60 @@ class LinkedInJob(Job):
                     return name
         return ""
 
-    def _apply_info(self, job):
-        apply_methods = job.get("applyMethod") or {}
-        view_url = f'https://www.linkedin.com/jobs/view/{self.id}'
-        if 'com.linkedin.voyager.jobs.OffsiteApply' in apply_methods:
-            return 'company website', apply_methods['com.linkedin.voyager.jobs.OffsiteApply']['companyApplyUrl']
-        if 'com.linkedin.voyager.jobs.ComplexOnsiteApply' in apply_methods:
-            return 'easy apply', view_url
-        if 'com.linkedin.voyager.jobs.SimpleOnsiteApply' in apply_methods:
-            return 'one click easy apply', view_url
-        return 'unknown', view_url
+    WORKPLACE_TYPES = {"1": "On-site", "2": "Remote", "3": "Hybrid"}
 
-    def message(self, summary=None):
+    @property
+    def workplace(self):
+        job = self._get_job_details()
+        kinds = [self.WORKPLACE_TYPES.get(str(urn).rsplit(":", 1)[-1]) for urn in job.get("workplaceTypes") or []]
+        kinds = [k for k in kinds if k]
+        if kinds:
+            return " / ".join(kinds)
+        return "Remote" if job.get("workRemoteAllowed") else ""
+
+    @property
+    def linkedin_url(self):
+        return f'https://www.linkedin.com/jobs/view/{self.id}'
+
+    def _apply_info(self, job):
+        """(button label, url) for applying."""
+        apply_methods = job.get("applyMethod") or {}
+        offsite = apply_methods.get('com.linkedin.voyager.jobs.OffsiteApply')
+        if offsite and offsite.get('companyApplyUrl'):
+            return 'Apply on company site', offsite['companyApplyUrl']
+        if ('com.linkedin.voyager.jobs.ComplexOnsiteApply' in apply_methods
+                or 'com.linkedin.voyager.jobs.SimpleOnsiteApply' in apply_methods):
+            return 'Easy Apply on LinkedIn', self.linkedin_url
+        return 'Apply', self.linkedin_url
+
+    def buttons(self):
+        """Telegram inline keyboard: one row with Apply and the LinkedIn post."""
+        label, url = self._apply_info(self._get_job_details())
+        row = [{"text": f"✅ {label}", "url": url}]
+        if url != self.linkedin_url:
+            row.append({"text": "🔗 LinkedIn", "url": self.linkedin_url})
+        return [row]
+
+    def message(self, summary=None, tag=None):
         """Telegram message (HTML parse mode); includes the AI summary when given."""
         job = self._get_job_details()
-        post_time = datetime.fromtimestamp(int(job['listedAt']) / 1000).strftime('%Y-%m-%d %H:%M:%S')
-        apply_method, apply_url = self._apply_info(job)
+        posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
 
-        lines = [f'<b>{escape(self.title)}</b>']
+        lines = [f'💼 <b>{escape(self.title)}</b>']
         if self.company:
-            lines.append(f'Company: {escape(self.company)}')
-        lines += [
-            f'Location: {escape(self.location)}',
-            f'Remote: {job.get("workRemoteAllowed")}',
-        ]
+            lines.append(f'🏢 {escape(self.company)}')
+        place = escape(self.location)
+        if self.workplace:
+            place += f' · <i>{self.workplace}</i>'
+        lines.append(f'📍 {place}')
+        lines.append(f'🗓 Posted {posted.strftime("%-d %b %Y, %H:%M")} UTC')
+
         if summary:
-            lines += ['', escape(summary)]
-        lines += [
-            '',
-            f'Apply Method: {apply_method}',
-            f'Apply URL: {escape(apply_url)}',
-            f'Posted at: {post_time}',
-            '',
-            f'Linkedin post: https://www.linkedin.com/jobs/view/{self.id}',
-        ]
+            lines += ['', '<b>About the role</b>']
+            lines += [f'• {escape(line)}' for line in summary.splitlines() if line.strip()]
+
+        label, url = self._apply_info(job)
+        lines += ['', f'👉 <a href="{escape(url, quote=True)}">{label}</a>']
+        if tag:
+            lines += ['', f'#{tag}']
         return '\n'.join(lines)

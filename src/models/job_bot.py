@@ -1,4 +1,5 @@
 import logging
+import re
 from lib.database import ensure_table_exists, job_already_posted, save_posted_job
 from lib.llm import LLMError
 
@@ -76,9 +77,11 @@ class JobBot:
             self.logger.info(f"Accepted job {job.id} ({job.title}): {verdict['reason']}")
             summary = verdict["summary"]
 
-        text = job.message(summary)
+        tag = re.sub(r'\W+', '_', self.name).strip('_')
+        text = job.message(summary, tag=tag)
+        buttons = job.buttons() if hasattr(job, "buttons") else None
         for channel, table, _ in pending:
-            if channel.post_txt(text):
+            if channel.post_txt(text, buttons):
                 save_posted_job(job.id, table)
                 stats["posted"] += 1
                 self.logger.info(f"Posted job {job.id} to channel {table}")

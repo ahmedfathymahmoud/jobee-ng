@@ -19,8 +19,8 @@ class TelegramChannel:
         self.name ='telegram'
         self.uid = chat_id.replace('@', '').replace('-', '_')
 
-    def post_txt(self, text):
-        """Send a message; returns True only when Telegram accepted it."""
+    def post_txt(self, text, buttons=None):
+        """Send a message (optional inline URL buttons); returns True only when Telegram accepted it."""
         url = self.baseUrl + '/sendMessage'
         payload = {
             "chat_id": self.chat_id,
@@ -28,6 +28,8 @@ class TelegramChannel:
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
+        if buttons:
+            payload["reply_markup"] = {"inline_keyboard": buttons}
         for attempt in range(3):
             try:
                 res = requests.post(url, json=payload, timeout=30)
