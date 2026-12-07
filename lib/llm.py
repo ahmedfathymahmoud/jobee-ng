@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 MAX_DESCRIPTION_CHARS = 10000
 MAX_RETRIES = 5
 # Wait for the per-minute token budget to refill when fewer tokens than this are left.
-MIN_TOKENS_LEFT = 6000
+MIN_TOKENS_LEFT = 7000
 
 SYSTEM_PROMPT = """You screen job postings for a Telegram job channel.
 
@@ -29,10 +29,11 @@ Reply with a JSON object only, with exactly these keys:
 - "reason": one short sentence explaining the decision
 - "company_type": what kind of organisation posts the job: one of "Company", "Startup", "University", "Research institute", "Government", "Non-profit", "Recruitment agency".
 - "company_tagline": what the organisation does in at most 6 words (e.g. "Chip-design software (EDA)", "National science agency", "GPU cloud provider").
-- "company_about": two short sentences (at most about 40 words) on what the organisation does: its industry or research field, its main products, services or research areas, and who its customers or users are, from the posting or well-known public facts. If it is a recruitment agency hiring for a client, describe the client as far as the posting reveals. "" if unknown.
-- "company_facts": a JSON array of up to 3 short well-known facts that help a job seeker judge the employer, e.g. "HQ: Sunnyvale, USA", "~20,000 employees", "Listed on NASDAQ", "Founded 1986", "Part of the University of Edinburgh". Only facts you are confident about; empty array if none.
+- "company_about": a detailed paragraph of 4 to 6 sentences (about 80-120 words) for a job seeker who has never heard of the organisation: what it does and its industry or research field; whether it is a commercial business, a research organisation or public body; its main products, services or research areas; who its customers or users are; its size and position in its market; and why it needs people like this (e.g. what it uses its compute or infrastructure for). Use the posting and well-known public facts. If it is a recruitment agency hiring for a client, describe the client as far as the posting reveals. "" if unknown.
+- "company_facts": a JSON array of up to 5 short well-known facts that help a job seeker judge the employer, e.g. "HQ: Sunnyvale, USA", "~20,000 employees", "Listed on NASDAQ", "Founded 1986", "Part of the University of Edinburgh". Only facts you are confident about; empty array if none.
 - "role": one line (at most about 20 words) on what the person will actually do. Do not repeat the title, company or location.
-- "responsibilities": a JSON array of 3 to 4 main day-to-day responsibilities, each at most about 14 words, starting with a verb.
+- "responsibilities": a JSON array of 5 to 8 main day-to-day responsibilities, each at most about 20 words, starting with a verb, specific about the systems and tools involved.
+- "team": 1 to 3 sentences (at most about 60 words) on the team, project or environment the person joins (e.g. size and kind of the clusters, the users they support, who they report to, on-call or travel), as far as the posting tells; "" if it says nothing.
 - "seniority": one of "Intern", "Junior", "Mid-level", "Senior", "Lead", "Principal", "Manager", "Director", or "" if unclear.
 - "employment": the employment type and contract as stated, short (e.g. "Full-time, permanent", "Contract, 12 months", "Part-time"); "" if not stated.
 - "experience": the required years of experience and in what, as stated (e.g. "5+ years Linux/HPC administration"); "" if the posting gives no number of years.
@@ -42,18 +43,20 @@ Reply with a JSON object only, with exactly these keys:
 - "salary": the pay exactly as stated, with currency and period (e.g. "£100,000–£180,000 per year + bonus"). If the posting says the pay applies to a different country than the job's location, add it in brackets (e.g. "€3,060–€4,485 per month (for Slovakia)"). "" if the posting states no pay.
 - "pay": only when "salary" is not "": an object {{"min": number, "max": number, "currency": ISO code like "GBP", "period": "year" | "month" | "day" | "hour", "country": the country the pay applies to}} using the base pay without bonus (use the same number for min and max if only one is given); otherwise null.
 - "pay_estimate": only when "salary" is "": your estimate of the typical base pay for this role, seniority, organisation and location, based on public salary data you know of for that country's local market (e.g. Glassdoor, Levels.fyi, national salary surveys, the organisation's published pay scales); be realistic and conservative, and do not apply US or Western European pay to other countries: an object {{"min": number, "max": number, "currency": ISO code, "period": "year", "country": the job's country}}; null if you cannot make a reasonable estimate.
-- "pay_estimate_basis": only with "pay_estimate": what the estimate is based on in at most about 20 words (e.g. "Typical Lisbon range for senior Linux/HPC engineers; large US tech firms pay above local average"); otherwise "".
+- "pay_estimate_basis": only with "pay_estimate": what the estimate is based on, in 2 or 3 sentences (at most about 60 words): the typical local range for this role and seniority, how this employer type usually pays relative to it (e.g. large US tech firms above local average, universities on fixed pay scales), and what could move it up or down; otherwise "".
 - "pay_estimate_confidence": only with "pay_estimate": "low", "medium" or "high"; otherwise "".
 - "tax_rate": when "pay" or "pay_estimate" is given: an array [rate at min pay, rate at max pay] with the approximate AVERAGE (effective) percentage of gross pay — total deductions divided by gross, never the top marginal rate — a single employee with no dependants pays in income tax plus mandatory employee social contributions in that country at that pay level (e.g. [33, 41] for £100,000–£180,000 in the UK; about [27, 30] in Slovakia; [0, 0] in countries with no personal income tax such as the UAE, Saudi Arabia, Qatar, Bahrain or Kuwait); otherwise null.
+- "tax_note": when "tax_rate" is given: one or two sentences (at most about 40 words) breaking the deduction down for that country, e.g. "Income tax (IRS) about 20-25% effective plus 11% social security; NHR/IRS Jovem regimes can lower it for new residents". Only count what the employee pays; employer-paid contributions (e.g. employer social security, Australian superannuation) are not deducted from take-home. Otherwise "".
 - "visa_sponsorship": "yes" only if the posting explicitly offers visa or work-permit sponsorship; "no" if it says sponsorship is not available or candidates must already have the right to work there (citizenship, permanent residency, existing work permit, or a security clearance that requires citizenship); otherwise "not mentioned". Statements such as "a valid work permit is required for non-EU citizens", "applicants must be eligible to work in the UK", "no sponsorship" or "must be a US citizen" all mean "no". Generic equal-opportunity text about not discriminating by citizenship means nothing. Being on-site, in a given country or "must relocate" is not a visa statement.
 - "visa_note": a few words quoting the relevant condition when "visa_sponsorship" is "yes" or "no" (e.g. "must hold UK right to work", "Skilled Worker visa available"), otherwise "".
 - "visa_outlook": only when "visa_sponsorship" is "not mentioned": your prediction "likely", "possible" or "unlikely" that this employer would sponsor a work visa for this role, based on the job description (seniority, scarce skills, language or clearance requirements, remote/on-site) and public information (whether the organisation is known to sponsor visas, e.g. as a licensed UK sponsor, and the country's skilled-worker schemes such as the EU Blue Card); otherwise "".
-- "visa_outlook_reason": only with "visa_outlook": why, in at most about 25 words, naming the evidence (e.g. company size and known sponsorship, skill shortage, language or clearance requirements); otherwise "".
+- "visa_outlook_reason": only with "visa_outlook": why, in 2 or 3 sentences (at most about 60 words), naming the evidence for and against (e.g. company size and known sponsorship record, skill shortage, language or clearance requirements, remote/on-site); otherwise "".
 - "visa_route": when the job's country has a relevant work-visa route for this role, its name in a few words (e.g. "EU Blue Card", "UK Skilled Worker visa", "Portugal Tech Visa", "Australia Skills in Demand visa"); otherwise "".
-- "living_costs": your estimate for the job's city (or the nearest large city) of typical monthly costs for a single person, in the local currency, based on public cost-of-living data you know of (e.g. Numbeo): an object {{"city": city name, "currency": ISO code, "without_rent": number (food, transport, utilities, leisure), "rent_1br_centre": number (1-bedroom flat in the city centre)}}; null for fully remote jobs or if you cannot estimate.
+- "visa_route_note": with "visa_route": 1 or 2 sentences (at most about 50 words) on how that route works for this job: the main conditions (e.g. minimum salary threshold, degree, job offer), whether this job's pay likely meets them, and typical processing time; otherwise "".
+- "living_costs": your estimate for the job's city (or the nearest large city) of typical monthly costs for a single person, in the local currency, based on public cost-of-living data you know of (e.g. Numbeo): an object {{"city": city name, "currency": ISO code, "without_rent": number (food, transport, utilities, leisure), "rent_1br_centre": number (1-bedroom flat in the city centre), "rent_1br_outside": number (1-bedroom flat outside the centre), "note": 1 or 2 sentences (at most about 50 words) on what drives costs there, e.g. which items are expensive or cheap compared with similar cities and where cheaper housing near the workplace is}}; null for fully remote jobs or if you cannot estimate.
 - "perks": a JSON array of up to 4 notable stated benefits, short (e.g. "equity", "annual bonus", "30 days holiday", "4-day week", "relocation package"); no generic ones like "competitive salary" or "great team". Empty array if none.
 - "deadline": the application closing date if stated, short (e.g. "4 Jan 2027"); "" otherwise.
-Fill every key even when "relevant" is false. Apart from "company_type", "company_about", "company_facts", "pay_estimate", "tax_rate", "visa_outlook", "visa_route" and "living_costs", only use information the posting states; never guess."""
+Fill every key even when "relevant" is false. Apart from "company_type", "company_about", "company_facts", "pay_estimate", "pay_estimate_basis", "tax_rate", "tax_note", "visa_outlook", "visa_outlook_reason", "visa_route", "visa_route_note" and "living_costs", only use information the posting states; never guess."""
 
 SCREEN_PROMPT = """You do a quick first pass over job postings for a Telegram job channel.
 A careful check of every job you let through follows, so your only task is to remove jobs that
@@ -131,7 +134,7 @@ class JobAnalyzer:
                 title=title, company=company, location=location,
                 description=_shorten(description) or "(no description provided)")},
         ]
-        data = _parse_json(self._chat(messages, self.model, max_tokens=2000, min_budget=MIN_TOKENS_LEFT))
+        data = _parse_json(self._chat(messages, self.model, max_tokens=4000, min_budget=MIN_TOKENS_LEFT))
         relevant = _bool(data.get("relevant"))
         visa_outlook = ""
         if _yes_no(data.get("visa_sponsorship")) == "not mentioned":
@@ -145,9 +148,10 @@ class JobAnalyzer:
             "company_type": _text(data.get("company_type")),
             "company_tagline": _text(data.get("company_tagline")),
             "company_about": _text(data.get("company_about")),
-            "company_facts": _list(data.get("company_facts"))[:3],
+            "company_facts": _list(data.get("company_facts"))[:5],
             "role": _text(data.get("role")),
-            "responsibilities": _list(data.get("responsibilities"))[:4],
+            "responsibilities": _list(data.get("responsibilities"))[:8],
+            "team": _text(data.get("team")),
             "seniority": _text(data.get("seniority")),
             "employment": _text(data.get("employment")),
             "experience": _text(data.get("experience")),
@@ -158,6 +162,7 @@ class JobAnalyzer:
             "salary_estimate": "" if salary else _pay_range(data.get("pay_estimate")),
             "pay_estimate_basis": "" if salary else _text(data.get("pay_estimate_basis")),
             "pay_estimate_confidence": "" if salary else _text(data.get("pay_estimate_confidence")).lower(),
+            "tax_note": _text(data.get("tax_note")) if (salary or data.get("pay_estimate")) else "",
             "tax_rate_text": _rate_text(data.get("tax_rate")) if (salary or data.get("pay_estimate")) else "",
             "net_monthly": _net_monthly(data.get("pay") if salary else data.get("pay_estimate"), data.get("tax_rate")),
             "living": _living(data.get("living_costs"), source="AI estimate"),
@@ -166,6 +171,7 @@ class JobAnalyzer:
             "visa_outlook": visa_outlook,
             "visa_outlook_reason": _text(data.get("visa_outlook_reason")) if visa_outlook else "",
             "visa_route": _text(data.get("visa_route")),
+            "visa_route_note": _text(data.get("visa_route_note")) if _text(data.get("visa_route")) else "",
             "perks": _list(data.get("perks"))[:4],
             "deadline": _text(data.get("deadline")),
         }
@@ -372,7 +378,7 @@ def _net_monthly(pay, tax_rate):
 
 
 def _living(costs, source):
-    """Normalise living costs to {city, currency, without_rent, rent, source}; None if unusable."""
+    """Normalise living costs to {city, currency, without_rent, rent, rent_outside, note, source}; None if unusable."""
     try:
         living = {
             "city": _text(costs["city"]),
@@ -381,6 +387,9 @@ def _living(costs, source):
             "rent": float(costs["rent_1br_centre"]),
             "source": source,
         }
+        outside = costs.get("rent_1br_outside")
+        living["rent_outside"] = float(outside) if outside else 0.0
+        living["note"] = _text(costs.get("note"))
     except (TypeError, KeyError, ValueError):
         return None
     return living if living["without_rent"] > 0 and living["rent"] > 0 else None
