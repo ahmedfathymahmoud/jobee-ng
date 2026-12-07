@@ -60,6 +60,9 @@ Reply with a JSON object only, with exactly these keys:
 - "visa_route_note": with "visa_route": 1 or 2 sentences (at most about 50 words) on how that route works for this job: the main conditions (e.g. minimum salary threshold, degree, job offer), whether this job's pay likely meets them, and typical processing time; otherwise "".
 - "living_costs": your estimate for the job's city (or the nearest large city) of typical monthly costs for a single person, in the local currency, based on public cost-of-living data you know of (e.g. Numbeo): an object {{"city": city name, "currency": ISO code, "without_rent": number (food, transport, utilities, leisure), "rent_1br_centre": number (1-bedroom flat in the city centre), "rent_1br_outside": number (1-bedroom flat outside the centre), "note": 1 or 2 sentences (at most about 50 words) on what drives costs there, e.g. which items are expensive or cheap compared with similar cities and where cheaper housing near the workplace is; describe it in words only, without any amounts or prices}}; null for fully remote jobs or if you cannot estimate.
 - "perks": a JSON array of up to 4 notable stated benefits, short (e.g. "equity", "annual bonus", "30 days holiday", "4-day week", "relocation package"); no generic ones like "competitive salary" or "great team". Empty array if none.
+- "take": your honest overall view of the job for a job seeker, in 2 or 3 short sentences (at most about 60 words): who it suits, its main strengths and its main drawbacks or open questions (e.g. pay, location, workload, career growth, contract length). Be balanced and specific to this posting, not generic praise.
+- "scam_risk": "none" unless the posting shows concrete warning signs of a fake job or scam; then "possible" (some signs) or "high" (clear signs). Warning signs: asks for money, payment for training or equipment, bank or ID details before an interview; contact only through WhatsApp, Telegram or a personal e-mail address; pay far above the market for little work or experience; no real, checkable employer; vague duties; pressure to act at once; text that does not match the title or company. A normal posting from a known employer or a real recruiter is "none". Do not flag a job only because details such as the salary are missing.
+- "scam_signs": with "possible" or "high": the specific warning signs you saw, in at most about 40 words; otherwise "".
 - "deadline": the application closing date if stated, short (e.g. "4 Jan 2027"); "" otherwise.
 Fill every key even when "relevant" is false. Apart from "company_type", "company_about", "company_facts", "pay_estimate", "pay_estimate_basis", "tax_rate", "tax_note", "visa_outlook", "visa_outlook_reason", "visa_route", "visa_route_note" and "living_costs", only use information the posting states; never guess."""
 
@@ -146,6 +149,8 @@ class JobAnalyzer:
             outlook = _text(data.get("visa_outlook")).lower()
             visa_outlook = next((o for o in ("unlikely", "likely", "possible") if o in outlook), "")
         salary = _text(data.get("salary"))
+        scam_risk = _text(data.get("scam_risk")).lower()
+        scam_risk = scam_risk if scam_risk in ("possible", "high") else ""
         return {
             "relevant": relevant,
             "reason": _text(data.get("reason")),
@@ -179,6 +184,9 @@ class JobAnalyzer:
             "visa_route_note": _text(data.get("visa_route_note")) if _text(data.get("visa_route")) else "",
             "perks": _list(data.get("perks"))[:4],
             "deadline": _text(data.get("deadline")),
+            "take": _text(data.get("take")),
+            "scam_risk": scam_risk,
+            "scam_signs": _text(data.get("scam_signs")) if scam_risk else "",
         }
 
     def _chat(self, messages, model, max_tokens, min_budget):

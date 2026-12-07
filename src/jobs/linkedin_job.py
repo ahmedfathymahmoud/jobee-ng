@@ -119,7 +119,8 @@ class LinkedInJob(Job):
     def _message(self, ai, tag, detail):
         """detail 2: everything; 1: drop the extra notes; 0: short boxes.
 
-        Order: what the job is -> what they want -> pay and costs -> visa -> how to apply.
+        Order: header (and a scam warning if any) -> pay and costs -> visa -> the job -> what they want
+        -> our take -> how to apply.
         Long explanations sit in collapsible boxes so the post stays easy to scan."""
         job = self._get_job_details()
         ai = ai or {}
@@ -138,6 +139,12 @@ class LinkedInJob(Job):
         if level:
             lines.append(f'🏷 {level}')
 
+        # ── Scam warning: shown only when the AI saw concrete warning signs
+        if ai.get("scam_risk"):
+            word = "Likely scam" if ai["scam_risk"] == "high" else "Possible scam"
+            signs = f' {escape(ai["scam_signs"])}' if ai.get("scam_signs") else ''
+            lines += ['', f'🚨 <b>{word}:</b>{signs} Check the employer before you share any details or money.']
+
         # ── About the employer (collapsed)
         about = []
         if ai.get("company_about"):
@@ -147,32 +154,6 @@ class LinkedInJob(Job):
         if about:
             name = escape(self.company) if self.company else "the employer"
             lines += ['', f'<blockquote expandable><b>About {name}</b>\n' + "\n".join(about) + '</blockquote>']
-
-        # ── The job
-        if ai.get("role") or ai.get("responsibilities"):
-            lines += self.GAP + ['📝 <b>The job</b>']
-            if ai.get("role"):
-                lines.append(escape(ai["role"]))
-            box = []
-            if ai.get("responsibilities"):
-                tasks = ai["responsibilities"] if detail else ai["responsibilities"][:4]
-                box.append("<b>What you'll do</b>\n" + "\n".join(f'• {escape(r)}' for r in tasks))
-            if ai.get("team") and detail >= 1:
-                box.append(f'<b>Your team</b>\n{escape(ai["team"])}')
-            if box:
-                lines.append(f'<blockquote expandable>{(chr(10) * 2).join(box)}</blockquote>')
-
-        # ── What they want
-        needs = []
-        if ai.get("experience"):
-            needs.append(f'• <b>Experience:</b> {escape(ai["experience"])}')
-        if ai.get("tech"):
-            needs.append(f'• <b>Must know:</b> {join(ai["tech"])}')
-        if ai.get("nice_to_have"):
-            needs.append(f'• <b>Nice to have:</b> {join(ai["nice_to_have"])}')
-        needs += [f'• {escape(r)}' for r in ai.get("requirements") or []]
-        if needs:
-            lines += self.GAP + ['🎯 <b>What you need</b>', *needs]
 
         # ── Pay and living costs
         money_lines, notes = [], []
@@ -234,6 +215,36 @@ class LinkedInJob(Job):
 
         if notes:
             lines += ['', '<blockquote expandable>ℹ️ <b>How we worked these out</b>\n\n' + '\n\n'.join(notes) + '</blockquote>']
+
+        # ── The job
+        if ai.get("role") or ai.get("responsibilities"):
+            lines += self.GAP + ['📝 <b>The job</b>']
+            if ai.get("role"):
+                lines.append(escape(ai["role"]))
+            box = []
+            if ai.get("responsibilities"):
+                tasks = ai["responsibilities"] if detail else ai["responsibilities"][:4]
+                box.append("<b>What you'll do</b>\n" + "\n".join(f'• {escape(r)}' for r in tasks))
+            if ai.get("team") and detail >= 1:
+                box.append(f'<b>Your team</b>\n{escape(ai["team"])}')
+            if box:
+                lines.append(f'<blockquote expandable>{(chr(10) * 2).join(box)}</blockquote>')
+
+        # ── What they want
+        needs = []
+        if ai.get("experience"):
+            needs.append(f'• <b>Experience:</b> {escape(ai["experience"])}')
+        if ai.get("tech"):
+            needs.append(f'• <b>Must know:</b> {join(ai["tech"])}')
+        if ai.get("nice_to_have"):
+            needs.append(f'• <b>Nice to have:</b> {join(ai["nice_to_have"])}')
+        needs += [f'• {escape(r)}' for r in ai.get("requirements") or []]
+        if needs:
+            lines += self.GAP + ['🎯 <b>What you need</b>', *needs]
+
+        # ── Our overall view
+        if ai.get("take"):
+            lines += self.GAP + ['💭 <b>Our take</b>', escape(ai["take"])]
 
         # ── Perks, dates, apply
         lines += self.GAP
