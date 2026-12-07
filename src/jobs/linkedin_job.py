@@ -16,12 +16,28 @@ class LinkedInJob(Job):
         super().__init__(id)
         self.API = api
         self._details = None
+        self._stats = None
 
     def _get_job_details(self):
         # Fetched once and reused by the AI filter and the message.
         if self._details is None:
             self._details = self.API.get_job(self.id) or {}
         return self._details
+
+    FULL_DECORATION = "com.linkedin.voyager.deco.jobs.web.shared.WebFullJobPosting-65"
+
+    def _get_stats(self):
+        """Applicant count and first-posted date (not in the default job data); {} if unavailable."""
+        if self._stats is None:
+            self._stats = {}
+            try:
+                r = self.API._fetch(f"/jobs/jobPostings/{self.id}?decorationId={self.FULL_DECORATION}")
+                if r.ok:
+                    data = r.json()
+                    self._stats = {k: data.get(k) for k in ("applies", "originalListedAt")}
+            except Exception:
+                pass
+        return self._stats
 
     @property
     def title(self):
@@ -94,7 +110,16 @@ class LinkedInJob(Job):
 
     def hashtags(self, tag=None, ai=None):
         """e.g. '#HPC #Senior #Hybrid #UnitedKingdom' for searching the channel."""
-        raw = [tag, (ai or {}).get("seniority"), *(self.workplace or "").split(" / "), self.country]
+        ai = ai or {}
+        raw = [tag, ai.get("seniority"), *(self.workplace or "").split(" / "), self.country]
+        if ai.get("visa_sponsorship") == "yes":
+            raw.append("VisaSponsorship")
+        elif ai.get("visa_outlook") == "likely":
+            raw.append("VisaLikely")
+        if ai.get("fixed_term") or "contract" in ai.get("employment", "").lower():
+            raw.append("Contract")
+        if ai.get("degree") == "not required":
+            raw.append("NoDegree")
         out = []
         for t in raw:
             t = "".join(w[:1].upper() + w[1:] for w in re.split(r"[^0-9A-Za-z]+", t or "") if w)
@@ -104,6 +129,25 @@ class LinkedInJob(Job):
 
     # Telegram rejects messages over 4096 characters (counted without HTML tags).
     MAX_MESSAGE_CHARS = 4096
+
+    def _freshness(self, job, ai):
+        """e.g. '🕒 Posted 5h ago · 👥 40 applicants · 🔁 First posted 11 Nov · ⏳ Apply by 4 Jan 2027'."""
+        now = datetime.now(timezone.utc)
+        posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
+        age = now - posted
+        hours = int(age.total_seconds() // 3600)
+        when = "just now" if hours < 1 else f"{hours}h ago" if hours < 24 else f"{age.days} days ago" if age.days > 1 else "1 day ago"
+        parts = [f'🕒 Posted {when}']
+        stats = self._get_stats()
+        if stats.get("applies"):
+            parts.append(f'👥 {stats["applies"]} applicants')
+        first = stats.get("originalListedAt")
+        if first and (int(job['listedAt']) - int(first)) > 3 * 86400 * 1000:
+            first_date = datetime.fromtimestamp(int(first) / 1000, tz=timezone.utc)
+            parts.append(f'🔁 First posted {first_date.strftime("%-d %b")} (reposted)')
+        if ai.get("deadline"):
+            parts.append(f'⏳ <b>Apply by {escape(ai["deadline"])}</b>')
+        return ' · '.join(parts)
 
     def message(self, ai=None, tag=None):
         """Telegram message (HTML parse mode); includes the AI summary (lib.llm result) when given.
@@ -124,7 +168,6 @@ class LinkedInJob(Job):
         Long explanations sit in collapsible boxes so the post stays easy to scan."""
         job = self._get_job_details()
         ai = ai or {}
-        posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
         join = lambda items: ", ".join(escape(i) for i in items)
         est = ' <i>(estimate)</i>'
 
@@ -138,6 +181,18 @@ class LinkedInJob(Job):
         level = " · ".join(escape(x) for x in (ai.get("seniority"), ai.get("employment")) if x)
         if level:
             lines.append(f'🏷 {level}')
+        flags = []
+        if ai.get("language_required"):
+            flags.append(f'🗣 {escape(ai["language_required"])} required')
+        if ai.get("clearance"):
+            flags.append(f'🔒 {escape(ai["clearance"])}')
+        if ai.get("on_call"):
+            flags.append('📟 On-call')
+        if ai.get("fixed_term"):
+            flags.append(f'⏱ {escape(ai["fixed_term"])}')
+        if flags:
+            lines.append(' · '.join(flags))
+        lines.append(self._freshness(job, ai))
 
         # ── Scam warning: shown only when the AI saw concrete warning signs
         if ai.get("scam_risk"):
@@ -179,6 +234,13 @@ class LinkedInJob(Job):
             src = "" if living["source"] == "Numbeo" else est
             money_lines.append(f'Living costs: <b>≈ {money(total, cur)}</b> a month in {escape(living["city"])}{src}')
             money_lines.append(f'      ↳ rent {money(living["rent"], cur)} + everything else {money(living["without_rent"], cur)}')
+            avg = living.get("avg_net_salary")
+            if net and avg and net[2] == cur:
+                ratio = (net[0] + net[1]) / 2 / avg
+                money_lines.insert(money_lines.index(next(m for m in money_lines if m.startswith("Take-home"))) + 1,
+                                   f'      ↳ {ratio:.1f}× the local average take-home ({money(avg, cur)})')
+                notes.append(f'<b>Local average:</b> the average monthly take-home pay in {escape(living["city"])}, '
+                             f'from Numbeo. {ratio:.1f}× means this job pays {ratio:.1f} times that.')
             if net and net[2] == cur:
                 money_lines.append(f'Left after costs: <b>≈ {money_range(net[0] - total, net[1] - total, cur)}</b> a month')
             if living["source"] == "Numbeo":
@@ -241,22 +303,18 @@ class LinkedInJob(Job):
         needs += [f'• {escape(r)}' for r in ai.get("requirements") or []]
         if needs:
             lines += self.GAP + ['🎯 <b>What you need</b>', *needs]
+        if ai.get("hiring_process"):
+            lines += ['', f'🧭 <b>Hiring process:</b> {escape(ai["hiring_process"])}']
 
         # ── Our overall view
         if ai.get("take"):
             lines += self.GAP + ['💭 <b>Our take</b>', escape(ai["take"])]
 
-        # ── Perks, dates, apply
-        lines += self.GAP
+        # ── Perks and apply
         if ai.get("perks"):
-            lines.append(f'🎁 {join(ai["perks"])}')
-        dates = f'🗓 Posted {posted.strftime("%-d %b %Y")}'
-        if ai.get("deadline"):
-            dates += f' · ⏳ <b>Apply by {escape(ai["deadline"])}</b>'
-        lines.append(dates)
-
+            lines += self.GAP + [f'🎁 {join(ai["perks"])}']
         label, url = self._apply_info(job)
-        lines += ['', f'👉 <a href="{escape(url, quote=True)}"><b>{label}</b></a>']
+        lines += self.GAP + [f'👉 <a href="{escape(url, quote=True)}"><b>{label}</b></a>']
         tags = self.hashtags(tag, ai)
         if tags:
             lines.append(tags)

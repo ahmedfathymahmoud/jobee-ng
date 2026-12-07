@@ -45,6 +45,12 @@ Reply with a JSON object only, with exactly these keys:
 - "tech": a JSON array of up to 8 must-have technical requirements, most important first, as names of specific tools, technologies or skills written normally (e.g. "Slurm", "Lustre", "InfiniBand", "Ansible", "Python", "distributed training"), not generic words like "APIs" or "GPU".
 - "nice_to_have": a JSON array of up to 5 technologies or skills the posting lists as a plus, preferred or nice to have (not repeated from "tech"); empty array if none.
 - "requirements": a JSON array of 0 to 3 other must-haves that are not technologies or years of experience: degree, languages, certifications, security clearance, travel. Empty array if none.
+- "language_required": languages other than English the job requires, with the level if stated (e.g. "German (fluent)", "Dutch"); "" if none or only English. Do not list languages that are only "a plus".
+- "clearance": a required security clearance or citizenship, short (e.g. "UK SC clearance", "US citizens only", "Baseline clearance"); "" if none.
+- "on_call": true if the posting mentions on-call duty, shift work, night or weekend work; otherwise false.
+- "fixed_term": the length of a fixed-term or contract job, short (e.g. "12-month contract", "Fixed-term, 2 years"); "" if permanent or not stated.
+- "degree": "required" if a degree is a must; "not required" if the posting says no degree is needed or accepts equivalent experience instead; otherwise "not mentioned".
+- "hiring_process": the hiring steps or start date if the posting states them, at most about 30 words (e.g. "Two interviews and a take-home task; start in February"); "" if not stated.
 - "salary": the pay exactly as stated, with currency and period (e.g. "£100,000–£180,000 per year + bonus"). If the posting says the pay applies to a different country than the job's location, add it in brackets (e.g. "€3,060–€4,485 per month (for Slovakia)"). "" if the posting states no pay.
 - "pay": only when "salary" is not "": an object {{"min": number, "max": number, "currency": ISO code like "GBP", "period": "year" | "month" | "day" | "hour", "country": the country the pay applies to}} using the base pay without bonus (use the same number for min and max if only one is given); otherwise null.
 - "pay_estimate": only when "salary" is "": your estimate of the typical base pay for this role, seniority, organisation and location, based on public salary data you know of for that country's local market (e.g. Glassdoor, Levels.fyi, national salary surveys, the organisation's published pay scales); be realistic and conservative, and do not apply US or Western European pay to other countries: an object {{"min": number, "max": number, "currency": ISO code, "period": "year", "country": the job's country}}; null if you cannot make a reasonable estimate.
@@ -185,6 +191,12 @@ class JobAnalyzer:
             "perks": _list(data.get("perks"))[:4],
             "deadline": _text(data.get("deadline")),
             "take": _text(data.get("take")),
+            "language_required": _text(data.get("language_required")),
+            "clearance": _text(data.get("clearance")),
+            "on_call": _bool(data.get("on_call")),
+            "fixed_term": _text(data.get("fixed_term")),
+            "degree": _text(data.get("degree")).lower(),
+            "hiring_process": _text(data.get("hiring_process")),
             "scam_risk": scam_risk,
             "scam_signs": _text(data.get("scam_signs")) if scam_risk else "",
         }

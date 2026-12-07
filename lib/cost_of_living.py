@@ -30,13 +30,17 @@ SITE = "https://www.numbeo.com"
 API_BASE = f"{SITE}/api"
 RENT_1BR_CENTRE_ITEM = 26
 RENT_1BR_OUTSIDE_ITEM = 27
+AVG_NET_SALARY_ITEM = 105    # average monthly net salary (after tax)
 CACHE_DAYS = 30
 MISS_CACHE_DAYS = 7          # cities Numbeo has no data for are retried after a week
 PAUSE_SECONDS = 3            # between page requests
 DB_PATH = "jobs.db"
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
+RATE_LIMIT_PAUSE = 3600     # after Numbeo answers 429 (too many requests), leave it alone this long
+
 _last_request = 0.0
+_blocked_until = 0.0
 
 
 def is_configured():
@@ -45,7 +49,7 @@ def is_configured():
 
 def get_living_costs(cities, country=""):
     """First city in `cities` (a name or a list, e.g. ["Lisbon", "Porto Salvo"]) Numbeo has data for:
-    {city, currency, without_rent, rent, rent_outside, url, source: 'Numbeo'} or None."""
+    {city, currency, without_rent, rent, rent_outside, avg_net_salary, url, source: 'Numbeo'} or None."""
     if not is_configured():
         return None
     if isinstance(cities, str):
@@ -62,6 +66,8 @@ def _cached(city, country):
     hit = _cache_get(query)
     if hit is not None:
         return hit or None
+    if time.time() < _blocked_until:
+        return None
     try:
         costs = _fetch_api(query) if os.getenv("NUMBEO_API_KEY") else _fetch_page(city, country)
     except Exception as e:
@@ -91,6 +97,7 @@ def _fetch_api(query):
         "without_rent": float(est["overall_estimate"]),
         "rent": items[RENT_1BR_CENTRE_ITEM],
         "rent_outside": items.get(RENT_1BR_OUTSIDE_ITEM, 0.0),
+        "avg_net_salary": items.get(AVG_NET_SALARY_ITEM, 0.0),
         "url": f"{SITE}/cost-of-living/in/{_slug(query.split(',')[0])}",
         "source": "Numbeo",
     }
@@ -122,6 +129,10 @@ def _get(url):
         time.sleep(wait)
     _last_request = time.time()
     response = requests.get(url, timeout=30, headers={"User-Agent": USER_AGENT})
+    if response.status_code == 429:
+        global _blocked_until
+        _blocked_until = time.time() + RATE_LIMIT_PAUSE
+        logger.warning(f"Numbeo rate limit hit; using AI estimates for the next {RATE_LIMIT_PAUSE // 60} minutes")
     if response.status_code == 404:
         return ""
     response.raise_for_status()
@@ -159,6 +170,8 @@ def _parse_page(html, url):
             name = cells[0].get_text(" ", strip=True)
             if name.startswith("1 Bedroom Apartment"):
                 rents["outside" if "Outside" in name else "centre"] = _number(cells[1].get_text())
+            elif name.startswith("Average Monthly Net Salary"):
+                rents["avg_net_salary"] = _number(cells[1].get_text())
 
     # "Do you live in Lisbon, Portugal?"
     place = ""
@@ -177,6 +190,7 @@ def _parse_page(html, url):
         "without_rent": without_rent,
         "rent": rents["centre"],
         "rent_outside": rents.get("outside") or 0.0,
+        "avg_net_salary": rents.get("avg_net_salary") or 0.0,
         "url": url,
         "source": "Numbeo",
     }
@@ -197,6 +211,8 @@ def _cache_get(query):
     if not row:
         return None
     data = json.loads(row[0])
+    if data and "avg_net_salary" not in data:
+        return None   # cached before the average salary was read: fetch again
     max_age = (CACHE_DAYS if data else MISS_CACHE_DAYS) * 86400
     return data if time.time() - row[1] < max_age else None
 
