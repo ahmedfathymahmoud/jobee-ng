@@ -52,6 +52,8 @@ LLM_MODEL=openai/gpt-oss-120b
 LLM_API_KEY=<api key>
 # Optional cheaper model for a quick first keep/drop check (has its own rate limits on Groq)
 LLM_SCREEN_MODEL=openai/gpt-oss-20b
+# Optional: real cost-of-living figures from the paid Numbeo API (otherwise an AI estimate is shown)
+NUMBEO_API_KEY=
 ```
 
 Create the cookies from the same IP the bot runs on (for example, browse through
@@ -84,6 +86,10 @@ The model only extracts the pay and an approximate tax rate; the take-home figur
 - When the posting states no salary or nothing about visas, the post shows the model's estimate of
   typical pay and whether the employer is likely to sponsor a visa, clearly labelled as AI estimates.
   They come from the model's general knowledge (no live Glassdoor lookup) and can be wrong.
+- Each post shows the cost of living in the job's city (monthly costs for one person and 1-bedroom
+  rent in the centre) and what is left of the take-home pay. With `NUMBEO_API_KEY` set, the figures
+  come from the Numbeo API (`lib/cost_of_living.py`, cached per city for 30 days); without it they are
+  an AI estimate. Numbeo's terms forbid scraping its website, so only the official API is used.
 - `exclude_locations` (a list of words, e.g. `Israel`) drops jobs whose location contains any of them, before the AI check.
 - Without the `LLM_*` settings the bot posts as before, with no filter or summary.
 - Rejected jobs are remembered (table `<channel>_rejected` in `jobs.db`) so they are not checked again.

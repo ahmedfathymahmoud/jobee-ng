@@ -28,7 +28,8 @@ Reply with a JSON object only, with exactly these keys:
 - "relevant": true if the posting matches the criteria, otherwise false
 - "reason": one short sentence explaining the decision
 - "company_type": what kind of organisation posts the job: one of "Company", "Startup", "University", "Research institute", "Government", "Non-profit", "Recruitment agency".
-- "company_about": one or two sentences (at most about 30 words) on what the organisation does: its industry or research field, what it builds, sells or studies, and its scale (e.g. global, public, national lab), from the posting or well-known public facts. If it is a recruitment agency hiring for a client, describe the client as far as the posting reveals. "" if unknown.
+- "company_about": two short sentences (at most about 40 words) on what the organisation does: its industry or research field, its main products, services or research areas, and who its customers or users are, from the posting or well-known public facts. If it is a recruitment agency hiring for a client, describe the client as far as the posting reveals. "" if unknown.
+- "company_facts": a JSON array of up to 3 short well-known facts that help a job seeker judge the employer, e.g. "HQ: Sunnyvale, USA", "~20,000 employees", "Listed on NASDAQ", "Founded 1986", "Part of the University of Edinburgh". Only facts you are confident about; empty array if none.
 - "role": one line (at most about 20 words) on what the person will actually do. Do not repeat the title, company or location.
 - "responsibilities": a JSON array of 3 to 4 main day-to-day responsibilities, each at most about 14 words, starting with a verb.
 - "seniority": one of "Intern", "Junior", "Mid-level", "Senior", "Lead", "Principal", "Manager", "Director", or "" if unclear.
@@ -40,14 +41,18 @@ Reply with a JSON object only, with exactly these keys:
 - "salary": the pay exactly as stated, with currency and period (e.g. "£100,000–£180,000 per year + bonus"). If the posting says the pay applies to a different country than the job's location, add it in brackets (e.g. "€3,060–€4,485 per month (for Slovakia)"). "" if the posting states no pay.
 - "pay": only when "salary" is not "": an object {{"min": number, "max": number, "currency": ISO code like "GBP", "period": "year" | "month" | "day" | "hour", "country": the country the pay applies to}} using the base pay without bonus (use the same number for min and max if only one is given); otherwise null.
 - "pay_estimate": only when "salary" is "": your estimate of the typical base pay for this role, seniority, organisation and location, based on public salary data you know of for that country's local market (e.g. Glassdoor, Levels.fyi, national salary surveys, the organisation's published pay scales); be realistic and conservative, and do not apply US or Western European pay to other countries: an object {{"min": number, "max": number, "currency": ISO code, "period": "year", "country": the job's country}}; null if you cannot make a reasonable estimate.
+- "pay_estimate_basis": only with "pay_estimate": what the estimate is based on in at most about 20 words (e.g. "Typical Lisbon range for senior Linux/HPC engineers; large US tech firms pay above local average"); otherwise "".
+- "pay_estimate_confidence": only with "pay_estimate": "low", "medium" or "high"; otherwise "".
 - "tax_rate": when "pay" or "pay_estimate" is given: an array [rate at min pay, rate at max pay] with the approximate percentage of gross pay a single employee with no dependants pays in income tax plus mandatory employee social contributions in that country at that pay level (e.g. [33, 41] for £100,000–£180,000 in the UK; about [27, 30] in Slovakia; [0, 0] in countries with no personal income tax such as the UAE, Saudi Arabia, Qatar, Bahrain or Kuwait); otherwise null.
 - "visa_sponsorship": "yes" only if the posting explicitly offers visa or work-permit sponsorship; "no" if it says sponsorship is not available or candidates must already have the right to work there (citizenship, permanent residency, existing work permit, or a security clearance that requires citizenship); otherwise "not mentioned". Statements such as "a valid work permit is required for non-EU citizens", "applicants must be eligible to work in the UK", "no sponsorship" or "must be a US citizen" all mean "no". Generic equal-opportunity text about not discriminating by citizenship means nothing. Being on-site, in a given country or "must relocate" is not a visa statement.
 - "visa_note": a few words quoting the relevant condition when "visa_sponsorship" is "yes" or "no" (e.g. "must hold UK right to work", "Skilled Worker visa available"), otherwise "".
 - "visa_outlook": only when "visa_sponsorship" is "not mentioned": your prediction "likely", "possible" or "unlikely" that this employer would sponsor a work visa for this role, based on the job description (seniority, scarce skills, language or clearance requirements, remote/on-site) and public information (whether the organisation is known to sponsor visas, e.g. as a licensed UK sponsor, and the country's skilled-worker schemes such as the EU Blue Card); otherwise "".
-- "visa_outlook_reason": only with "visa_outlook": the main reason in at most about 15 words; otherwise "".
+- "visa_outlook_reason": only with "visa_outlook": why, in at most about 25 words, naming the evidence (e.g. company size and known sponsorship, skill shortage, language or clearance requirements); otherwise "".
+- "visa_route": when the job's country has a relevant work-visa route for this role, its name in a few words (e.g. "EU Blue Card", "UK Skilled Worker visa", "Portugal Tech Visa", "Australia Skills in Demand visa"); otherwise "".
+- "living_costs": your estimate for the job's city (or the nearest large city) of typical monthly costs for a single person, in the local currency, based on public cost-of-living data you know of (e.g. Numbeo): an object {{"city": city name, "currency": ISO code, "without_rent": number (food, transport, utilities, leisure), "rent_1br_centre": number (1-bedroom flat in the city centre)}}; null for fully remote jobs or if you cannot estimate.
 - "perks": a JSON array of up to 4 notable stated benefits, short (e.g. "equity", "annual bonus", "30 days holiday", "4-day week", "relocation package"); no generic ones like "competitive salary" or "great team". Empty array if none.
 - "deadline": the application closing date if stated, short (e.g. "4 Jan 2027"); "" otherwise.
-Fill every key even when "relevant" is false. Apart from "company_type", "company_about", "pay_estimate", "tax_rate" and "visa_outlook", only use information the posting states; never guess."""
+Fill every key even when "relevant" is false. Apart from "company_type", "company_about", "company_facts", "pay_estimate", "tax_rate", "visa_outlook", "visa_route" and "living_costs", only use information the posting states; never guess."""
 
 SCREEN_PROMPT = """You do a quick first pass over job postings for a Telegram job channel.
 A careful check of every job you let through follows, so your only task is to remove jobs that
@@ -138,6 +143,7 @@ class JobAnalyzer:
             "screened_out": False,
             "company_type": _text(data.get("company_type")),
             "company_about": _text(data.get("company_about")),
+            "company_facts": _list(data.get("company_facts"))[:3],
             "role": _text(data.get("role")),
             "responsibilities": _list(data.get("responsibilities"))[:4],
             "seniority": _text(data.get("seniority")),
@@ -150,10 +156,15 @@ class JobAnalyzer:
             "take_home": _take_home(data.get("pay"), data.get("tax_rate")) if salary else "",
             "salary_estimate": "" if salary else _pay_range(data.get("pay_estimate")),
             "take_home_estimate": "" if salary else _take_home(data.get("pay_estimate"), data.get("tax_rate")),
+            "pay_estimate_basis": "" if salary else _text(data.get("pay_estimate_basis")),
+            "pay_estimate_confidence": "" if salary else _text(data.get("pay_estimate_confidence")).lower(),
+            "net_monthly": _net_monthly(data.get("pay") if salary else data.get("pay_estimate"), data.get("tax_rate")),
+            "living": _living(data.get("living_costs"), source="AI estimate"),
             "visa_sponsorship": _yes_no(data.get("visa_sponsorship")),
             "visa_note": _text(data.get("visa_note")),
             "visa_outlook": visa_outlook,
             "visa_outlook_reason": _text(data.get("visa_outlook_reason")) if visa_outlook else "",
+            "visa_route": _text(data.get("visa_route")),
             "perks": _list(data.get("perks"))[:4],
             "deadline": _text(data.get("deadline")),
         }
@@ -329,6 +340,40 @@ def _pay_range(pay):
     low, high, currency, period, _ = nums
     amount = _compact(low, currency) if low == high else f"{_compact(low, currency)}–{_compact(high, currency)}"
     return f"{amount}/{period}"
+
+
+def _net_monthly(pay, tax_rate):
+    """(low, high, currency) monthly net pay, for comparing with living costs; None if unknown."""
+    nums = _pay_numbers(pay)
+    try:
+        rate_low, rate_high = (float(r) for r in (list(tax_rate) * 2)[:2])
+    except (TypeError, ValueError):
+        return None
+    if not nums or not (0 <= rate_low < 80 and 0 <= rate_high < 80):
+        return None
+    low, high, currency, period, _ = nums
+    per_year = PERIODS_PER_YEAR[period]
+    return (low * per_year / 12 * (1 - rate_low / 100), high * per_year / 12 * (1 - rate_high / 100), currency)
+
+
+def _living(costs, source):
+    """Normalise living costs to {city, currency, without_rent, rent, source}; None if unusable."""
+    try:
+        living = {
+            "city": _text(costs["city"]),
+            "currency": str(costs["currency"]).upper(),
+            "without_rent": float(costs["without_rent"]),
+            "rent": float(costs["rent_1br_centre"]),
+            "source": source,
+        }
+    except (TypeError, KeyError, ValueError):
+        return None
+    return living if living["without_rent"] > 0 and living["rent"] > 0 else None
+
+
+def money(amount, currency):
+    """Public formatter, e.g. €1,300 or 4,500 SAR."""
+    return _money(amount, currency)
 
 
 def _take_home(pay, tax_rate):

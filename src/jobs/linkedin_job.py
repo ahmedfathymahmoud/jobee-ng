@@ -8,6 +8,7 @@ def escape(text, quote=False):
     return _html_escape(str(text), quote=quote)
 
 from src.models.job import Job
+from lib.llm import money
 
 
 class LinkedInJob(Job):
@@ -79,7 +80,10 @@ class LinkedInJob(Job):
         return [row]
 
     VISA_TEXT = {"yes": "✅ Sponsorship offered", "no": "❌ No sponsorship"}
-    OUTLOOK_TEXT = {"likely": "likely", "possible": "possible", "unlikely": "unlikely"}
+    OUTLOOK_TEXT = {"likely": "🟢 likely", "possible": "🟡 possible", "unlikely": "🔴 unlikely"}
+    COMPANY_ICONS = {"company": "🏢", "startup": "🚀", "university": "🎓", "research institute": "🔬",
+                     "government": "🏛", "non-profit": "🤝", "recruitment agency": "🧲"}
+    SECTION_GAP = ['', '']   # two blank lines between major sections
 
     @property
     def country(self):
@@ -103,77 +107,104 @@ class LinkedInJob(Job):
         ai = ai or {}
         posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
         join = lambda items: ", ".join(escape(i) for i in items)
+        sub = lambda text: f'      ↳ {text}'
 
-        # Title, employer and what it does
-        lines = [f'<b>{escape(self.title)}</b>']
+        # ── Title and employer
+        lines = [f'💼 <b>{escape(self.title)}</b>']
         if self.company:
             kind = ai.get("company_type", "")
-            lines.append(escape(self.company) + (f' · <i>{escape(kind)}</i>' if kind else ''))
+            icon = self.COMPANY_ICONS.get(kind.lower(), "🏢")
+            lines.append(f'{icon} <b>{escape(self.company)}</b>' + (f' · <i>{escape(kind)}</i>' if kind else ''))
         if ai.get("company_about"):
-            lines += ['', f'<i>{escape(ai["company_about"])}</i>']
+            lines += ['', escape(ai["company_about"])]
+        if ai.get("company_facts"):
+            lines.append(f'<i>{" · ".join(escape(f) for f in ai["company_facts"])}</i>')
 
-        # Key facts
-        facts = []
+        # ── Where and what level
+        lines += self.SECTION_GAP
         place = escape(self.location) + (f' · {self.workplace}' if self.workplace else '')
-        facts.append(f'<b>Location:</b> {place}')
+        lines.append(f'📍 <b>Location:</b> {place}')
         level = " · ".join(escape(x) for x in (ai.get("seniority"), ai.get("employment")) if x)
         if level:
-            facts.append(f'<b>Level:</b> {level}')
+            lines.append(f'🏷 <b>Level:</b> {level}')
+
+        # ── Salary
         if ai.get("salary"):
-            facts.append(f'<b>Salary:</b> {escape(ai["salary"])}')
+            lines += ['', f'💰 <b>Salary:</b> {escape(ai["salary"])}']
             if ai.get("take_home"):
-                facts.append(f'<i>{escape(ai["take_home"])}</i>')
+                lines.append(sub(f'<i>{escape(ai["take_home"])}</i>'))
         elif ai.get("salary_estimate"):
-            facts.append(f'<b>Salary:</b> not stated, est. {escape(ai["salary_estimate"])}')
+            conf = ai.get("pay_estimate_confidence")
+            lines += ['', f'💰 <b>Salary:</b> not stated · est. <b>{escape(ai["salary_estimate"])}</b>']
             if ai.get("take_home_estimate"):
-                facts.append(f'<i>{escape(ai["take_home_estimate"])}</i>')
+                lines.append(sub(f'<i>{escape(ai["take_home_estimate"])}</i>'))
+            if ai.get("pay_estimate_basis"):
+                basis = escape(ai["pay_estimate_basis"]) + (f' ({conf} confidence)' if conf else '')
+                lines.append(sub(f'<i>Based on: {basis}</i>'))
+
+        # ── Visa
         if ai:
             visa = ai.get("visa_sponsorship")
             if visa in self.VISA_TEXT:
-                facts.append(f'<b>Visa:</b> {self.VISA_TEXT[visa]}')
+                lines += ['', f'🛂 <b>Visa:</b> {self.VISA_TEXT[visa]}']
                 if ai.get("visa_note"):
-                    facts.append(f'<i>{escape(ai["visa_note"])}</i>')
+                    lines.append(sub(f'<i>{escape(ai["visa_note"])}</i>'))
             elif ai.get("visa_outlook"):
-                facts.append(f'<b>Visa:</b> not stated, sponsorship {self.OUTLOOK_TEXT[ai["visa_outlook"]]} (est.)')
+                lines += ['', f'🛂 <b>Visa:</b> not stated · sponsorship {self.OUTLOOK_TEXT[ai["visa_outlook"]]} <i>(est.)</i>']
                 if ai.get("visa_outlook_reason"):
-                    facts.append(f'<i>{escape(ai["visa_outlook_reason"])}</i>')
+                    lines.append(sub(f'<i>{escape(ai["visa_outlook_reason"])}</i>'))
             else:
-                facts.append('<b>Visa:</b> not stated')
-        lines += [''] + facts
+                lines += ['', '🛂 <b>Visa:</b> not stated']
+            if ai.get("visa_route") and visa != "no":
+                lines.append(sub(f'Route: {escape(ai["visa_route"])}'))
 
-        # The role
+        # ── Cost of living
+        living = ai.get("living")
+        if living:
+            cur = living["currency"]
+            label = "Numbeo" if living["source"] == "Numbeo" else "AI estimate"
+            lines += ['', f'🏙 <b>Cost of living in {escape(living["city"])}</b> <i>({label})</i>']
+            lines.append(sub(f'~{money(living["without_rent"], cur)}/month + ~{money(living["rent"], cur)} rent (1-bed, centre)'))
+            net = ai.get("net_monthly")
+            if net and net[2] == cur:
+                spend = living["without_rent"] + living["rent"]
+                low, high = net[0] - spend, net[1] - spend
+                left = money(low, cur) if abs(high - low) < 50 else f'{money(low, cur)}–{money(high, cur)}'
+                lines.append(sub(f'<i>Leaves ≈ {left}/month after rent and living costs</i>'))
+
+        # ── The role
         if ai.get("role") or ai.get("responsibilities"):
-            lines += ['', '<b>The role</b>']
+            lines += self.SECTION_GAP + ['📝 <b>The role</b>']
             if ai.get("role"):
                 lines.append(escape(ai["role"]))
             if ai.get("responsibilities"):
                 tasks = "\n".join(f'• {escape(r)}' for r in ai["responsibilities"])
-                lines.append(f'<blockquote expandable>{tasks}</blockquote>')
+                lines.append(f'<blockquote expandable><b>What you\'ll do</b>\n{tasks}</blockquote>')
 
-        # Requirements
+        # ── Requirements
         needs = []
         if ai.get("experience"):
-            needs.append(f'• {escape(ai["experience"])}')
+            needs.append(f'• <b>Experience:</b> {escape(ai["experience"])}')
         if ai.get("tech"):
-            needs.append(f'• Must-have: {join(ai["tech"])}')
+            needs.append(f'• <b>Must-have:</b> {join(ai["tech"])}')
         if ai.get("nice_to_have"):
-            needs.append(f'• Nice to have: {join(ai["nice_to_have"])}')
+            needs.append(f'• <b>Nice to have:</b> {join(ai["nice_to_have"])}')
         needs += [f'• {escape(r)}' for r in ai.get("requirements") or []]
         if needs:
-            lines += ['', '<b>Requirements</b>', *needs]
+            lines += self.SECTION_GAP + ['🎯 <b>Requirements</b>', *needs]
 
-        # Perks and dates
-        lines.append('')
+        # ── Perks, dates, apply
+        lines += self.SECTION_GAP
         if ai.get("perks"):
-            lines.append(f'<b>Perks:</b> {join(ai["perks"])}')
-        dates = f'Posted {posted.strftime("%-d %b %Y")}'
+            lines.append(f'🎁 <b>Perks:</b> {join(ai["perks"])}')
+        dates = f'🗓 Posted {posted.strftime("%-d %b %Y")}'
         if ai.get("deadline"):
-            dates += f' · <b>Apply by {escape(ai["deadline"])}</b>'
-        lines.append(f'<i>{dates}</i>' if not ai.get("deadline") else dates)
+            dates += f' · ⏳ <b>Apply by {escape(ai["deadline"])}</b>'
+        lines.append(dates)
 
         label, url = self._apply_info(job)
-        lines += ['', f'<a href="{escape(url, quote=True)}"><b>{label} →</b></a>']
+        lines += ['', f'👉 <a href="{escape(url, quote=True)}"><b>{label}</b></a>']
         tags = self.hashtags(tag, ai)
         if tags:
-            lines.append(tags)
+            lines += ['', tags]
         return '\n'.join(lines)

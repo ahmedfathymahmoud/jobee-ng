@@ -2,6 +2,7 @@ import logging
 import re
 from lib.database import ensure_table_exists, job_already_posted, save_posted_job
 from lib.llm import LLMError
+from lib import cost_of_living
 
 
 class JobBot:
@@ -77,6 +78,11 @@ class JobBot:
                 return
             self.logger.info(f"Accepted job {job.id} ({job.title}): {verdict['reason']}")
             ai = verdict
+            if cost_of_living.is_configured():
+                city = (ai.get("living") or {}).get("city") or (job.location or "").split(",")[0]
+                real = cost_of_living.get_living_costs(city, getattr(job, "country", ""))
+                if real:
+                    ai["living"] = real
 
         tag = re.sub(r'\W+', '_', self.name).strip('_')
         text = job.message(ai, tag=tag)
