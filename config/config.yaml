@@ -34,21 +34,29 @@
 bots:
   - name: 'HPC'
     run_every: '115 minutes'
+    # Jobs whose location contains any of these words are dropped before the AI check.
+    exclude_locations:
+      - Israel
     # AI filter + summary (needs LLM_BASE_URL, LLM_API_KEY, LLM_MODEL in .env).
     # Plain-language rules the model uses to keep or drop each job.
     ai:
       criteria: |
-        Keep the job only if High Performance Computing is a core part of the role, for example:
-        HPC/supercomputing systems engineer or administrator, HPC cluster or infrastructure engineer
-        (schedulers like Slurm/PBS/LSF, parallel file systems, InfiniBand, GPU clusters),
-        HPC/research software engineer, parallel programming (MPI, OpenMP, CUDA) or performance
-        optimisation, AI/ML infrastructure on large GPU/HPC clusters, HPC solutions architect or
-        HPC-focused technical support or consulting.
+        This channel is only for HPC INFRASTRUCTURE roles: people who design, build, operate or support
+        HPC / supercomputing / large GPU clusters. Keep the job only if that is the main job, for example:
+        HPC or cluster systems administrator/engineer, HPC infrastructure, platform, DevOps or SRE engineer
+        for clusters, job schedulers (Slurm, PBS, LSF, Grid Engine), parallel file systems and storage
+        (Lustre, GPFS/Spectrum Scale, BeeGFS, Ceph), high-speed networking (InfiniBand, RoCE),
+        HPC hardware, provisioning and data-centre operations, HPC system benchmarking and tuning,
+        HPC solutions/infrastructure architect, HPC operations or technical support.
         Drop the job if:
-        - "HPC" means something else (e.g. Health Professions Council, high-pressure ..., HPC as a product code).
-        - HPC is only mentioned in passing (company boilerplate, nice-to-have) and the role is mainly something else.
+        - It is mainly a software or programming role, even if it is about HPC: HPC/research software
+          developer, scientific or numerical programmer, parallel programming (MPI, OpenMP, CUDA) or
+          code performance optimisation, simulation/CFD/physics code developer, ML/AI engineer or researcher.
+        - It is outside the HPC field and only contains the word "HPC" (another meaning such as Health
+          Professions Council or high-pressure, company boilerplate, a nice-to-have, or a product name).
         - It is a sales, account management, recruiting, marketing or purely administrative role.
         - It is an internship or student/thesis position.
+        - The job is located in Israel.
     from:
       - LinkedIn:
           keywords: '"HPC"'

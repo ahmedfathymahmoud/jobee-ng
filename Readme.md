@@ -71,6 +71,7 @@ to the Telegram post. Write the criteria in plain language per bot in `config/co
 ```
 
 - Without `ai.criteria` a bot keeps every job and only adds the summary.
+- `exclude_locations` (a list of words, e.g. `Israel`) drops jobs whose location contains any of them, before the AI check.
 - Without the `LLM_*` settings the bot posts as before, with no filter or summary.
 - Rejected jobs are remembered (table `<channel>_rejected` in `jobs.db`) so they are not checked again.
 - If the model or Telegram fails, the job is not marked as handled and is retried on the next run.

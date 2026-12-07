@@ -4,11 +4,14 @@ from lib.llm import LLMError
 
 
 class JobBot:
-    def __init__(self, name, sources, channels, analyzer=None):
+    def __init__(self, name, sources, channels, analyzer=None, exclude_locations=None):
         self.name = name
         self.sources = sources
         self.channels = channels
         self.analyzer = analyzer  # optional lib.llm.JobAnalyzer: AI filter + summary
+        # Jobs whose location contains any of these (case-insensitive) are dropped
+        # before the AI check, e.g. ["Israel"].
+        self.exclude_locations = [loc.lower() for loc in (exclude_locations or [])]
         self.logger = logging.getLogger(self.name)
 
     @staticmethod
@@ -44,6 +47,15 @@ class JobBot:
         if not pending:
             stats["already_seen"] += 1
             self.logger.info(f"Job {job.id} already handled")
+            return
+
+        location = (job.location or "").lower()
+        blocked = next((loc for loc in self.exclude_locations if loc in location), None)
+        if blocked:
+            stats["rejected"] += 1
+            self.logger.info(f"Rejected job {job.id} ({job.title}): location '{job.location}' is excluded")
+            for _, _, rejected_table in pending:
+                save_posted_job(job.id, rejected_table)
             return
 
         summary = None

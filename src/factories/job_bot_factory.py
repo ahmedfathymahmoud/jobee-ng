@@ -31,7 +31,8 @@ class JobBotFactory:
         name = bot_config['name']
         sources = [self.create_source(src) for src in bot_config['from']]
         channels = [self.create_channel(ch) for ch in bot_config['to']]
-        return JobBot(name, sources, channels, self.create_analyzer(bot_config))
+        return JobBot(name, sources, channels, self.create_analyzer(bot_config),
+                      exclude_locations=bot_config.get('exclude_locations'))
 
     def create_analyzer(self, bot_config):
         # AI filter + summary, when an OpenAI-compatible model is configured in .env.
