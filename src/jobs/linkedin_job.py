@@ -1,5 +1,11 @@
-from html import escape
+import re
+from html import escape as _html_escape
 from datetime import datetime, timezone
+
+
+def escape(text, quote=False):
+    # Telegram HTML only needs <, > and & escaped in text (and quotes inside attributes).
+    return _html_escape(str(text), quote=quote)
 
 from src.models.job import Job
 
@@ -74,54 +80,92 @@ class LinkedInJob(Job):
 
     VISA_ICONS = {"yes": "✅ Yes", "no": "❌ No", "not mentioned": "➖ Not mentioned"}
 
+    @property
+    def country(self):
+        """Last part of the LinkedIn location when it names a country, e.g. 'United Kingdom'."""
+        parts = [p.strip() for p in (self.location or "").split(",") if p.strip()]
+        return parts[-1] if len(parts) > 1 or (parts and " " not in parts[0]) else ""
+
+    def hashtags(self, tag=None, ai=None):
+        """e.g. '#HPC #Senior #Hybrid #UnitedKingdom' for searching the channel."""
+        raw = [tag, (ai or {}).get("seniority"), *(self.workplace or "").split(" / "), self.country]
+        out = []
+        for t in raw:
+            t = "".join(w[:1].upper() + w[1:] for w in re.split(r"[^0-9A-Za-z]+", t or "") if w)
+            if t and t not in out:
+                out.append(t)
+        return " ".join(f"#{t}" for t in out)
+
     def message(self, ai=None, tag=None):
         """Telegram message (HTML parse mode); includes the AI summary (lib.llm result) when given."""
         job = self._get_job_details()
+        ai = ai or {}
         posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
 
+        # Header: the facts people scan first.
         lines = [f'💼 <b>{escape(self.title)}</b>']
         if self.company:
             company = f'🏢 <b>{escape(self.company)}</b>'
-            if ai and ai.get("company_about"):
+            if ai.get("company_about"):
                 company += f' — {escape(ai["company_about"])}'
             lines.append(company)
         place = escape(self.location)
         if self.workplace:
             place += f' · <i>{self.workplace}</i>'
         lines.append(f'📍 {place}')
-        lines.append(f'🗓 Posted {posted.strftime("%-d %b %Y, %H:%M")} UTC')
+        level = " · ".join(escape(x) for x in (ai.get("seniority"), ai.get("employment")) if x)
+        if level:
+            lines.append(f'🏷 {level}')
+        if ai.get("salary"):
+            lines.append(f'💰 <b>{escape(ai["salary"])}</b>')
+            if ai.get("take_home"):
+                lines.append(f'   ↳ <i>Take-home {escape(ai["take_home"])} (rough estimate)</i>')
 
-        if ai:
+        # The role.
+        if ai.get("role") or ai.get("responsibilities"):
+            lines += ['', '📝 <b>The role</b>']
             if ai.get("role"):
-                lines += ['', '<b>About the role</b>', escape(ai["role"])]
+                lines.append(escape(ai["role"]))
+            if ai.get("responsibilities"):
+                tasks = "\n".join(f'• {escape(r)}' for r in ai["responsibilities"])
+                lines.append(f'<blockquote expandable><b>What you\'ll do</b>\n{tasks}</blockquote>')
 
-            needs = []
-            if ai.get("experience"):
-                needs.append(f'🎓 <b>Experience:</b> {escape(ai["experience"])}')
-            if ai.get("tech"):
-                needs.append(f'🛠 <b>Tech:</b> {" · ".join(escape(t) for t in ai["tech"])}')
-            if ai.get("requirements"):
-                needs.append('📋 <b>Also required:</b>')
-                needs += [f'• {escape(r)}' for r in ai["requirements"]]
-            if needs:
-                lines += [''] + needs
+        # What they ask for.
+        needs = []
+        if ai.get("experience"):
+            needs.append(f'🎓 {escape(ai["experience"])}')
+        if ai.get("tech"):
+            needs.append(f'🛠 <b>Must-have:</b> {" · ".join(escape(t) for t in ai["tech"])}')
+        if ai.get("nice_to_have"):
+            needs.append(f'➕ <b>Nice to have:</b> {" · ".join(escape(t) for t in ai["nice_to_have"])}')
+        for r in ai.get("requirements") or []:
+            needs.append(f'📋 {escape(r)}')
+        if needs:
+            lines += ['', '🎯 <b>Requirements</b>'] + needs
 
-            lines.append('')
-            if ai.get("salary"):
-                lines.append(f'💰 <b>Salary:</b> {escape(ai["salary"])}')
-                if ai.get("take_home"):
-                    lines.append(f"<i>Take-home {escape(ai['take_home'])} (rough estimate)</i>")
+        # Moving there.
+        if ai:
             lines += [
-                f'🛂 <b>Visa sponsorship:</b> {self.VISA_ICONS.get(ai.get("visa_sponsorship"), "➖ Not mentioned")}',
-                f'✈️ <b>Relocation:</b> {self.VISA_ICONS.get(ai.get("relocation"), "➖ Not mentioned")}',
+                '',
+                '🌍 <b>Visa &amp; relocation</b>',
+                f'🛂 Visa sponsorship: {self.VISA_ICONS.get(ai.get("visa_sponsorship"), "➖ Not mentioned")}',
+                f'✈️ Relocation: {self.VISA_ICONS.get(ai.get("relocation"), "➖ Not mentioned")}',
             ]
             if ai.get("visa_note"):
                 lines.append(f'<i>{escape(ai["visa_note"])}</i>')
-            if ai.get("details"):
-                lines += ['', f'ℹ️ {escape(ai["details"])}']
+
+        # Extras and dates.
+        extras = []
+        if ai.get("perks"):
+            extras.append(f'🎁 <b>Perks:</b> {" · ".join(escape(p) for p in ai["perks"])}')
+        if ai.get("deadline"):
+            extras.append(f'⏳ <b>Apply by:</b> {escape(ai["deadline"])}')
+        extras.append(f'🗓 Posted {posted.strftime("%-d %b %Y, %H:%M")} UTC')
+        lines += [''] + extras
 
         label, url = self._apply_info(job)
         lines += ['', f'👉 <a href="{escape(url, quote=True)}">{label}</a>']
-        if tag:
-            lines += ['', f'#{tag}']
+        tags = self.hashtags(tag, ai)
+        if tags:
+            lines += ['', tags]
         return '\n'.join(lines)

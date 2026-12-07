@@ -29,8 +29,12 @@ Reply with a JSON object only, with exactly these keys:
 - "reason": one short sentence explaining the decision
 - "company_about": one line (at most about 15 words) on what the company does, from the posting or well-known public facts about the company. If the poster is a recruitment agency hiring for a client, say so (e.g. "Recruitment agency hiring for a London trading firm"). "" if unknown.
 - "role": one line (at most about 20 words) on what the person will actually do. Do not repeat the title, company or location.
+- "responsibilities": a JSON array of 3 to 4 main day-to-day responsibilities, each at most about 14 words, starting with a verb.
+- "seniority": one of "Intern", "Junior", "Mid-level", "Senior", "Lead", "Principal", "Manager", "Director", or "" if unclear.
+- "employment": the employment type and contract as stated, short (e.g. "Full-time, permanent", "Contract, 12 months", "Part-time"); "" if not stated.
 - "experience": the required years of experience and in what, as stated (e.g. "5+ years Linux/HPC administration"); "" if the posting gives no number of years.
-- "tech": a JSON array of up to 8 key technical requirements, most important first, as names of specific tools, technologies or skills written normally (e.g. "Slurm", "Lustre", "InfiniBand", "Ansible", "Python", "distributed training"), not generic words like "APIs" or "GPU".
+- "tech": a JSON array of up to 8 must-have technical requirements, most important first, as names of specific tools, technologies or skills written normally (e.g. "Slurm", "Lustre", "InfiniBand", "Ansible", "Python", "distributed training"), not generic words like "APIs" or "GPU".
+- "nice_to_have": a JSON array of up to 5 technologies or skills the posting lists as a plus, preferred or nice to have (not repeated from "tech"); empty array if none.
 - "requirements": a JSON array of 0 to 3 other must-haves that are not technologies or years of experience: degree, languages, certifications, security clearance, travel. Empty array if none.
 - "salary": the pay exactly as stated, with currency and period (e.g. "£100,000–£180,000 per year + bonus"). If the posting says the pay applies to a different country than the job's location, add it in brackets (e.g. "€3,060–€4,485 per month (for Slovakia)"). "" if the posting states no pay.
 - "pay": only when "salary" is not "": an object {{"min": number, "max": number, "currency": ISO code like "GBP", "period": "year" | "month" | "day" | "hour", "country": the country the pay applies to}} using the base pay without bonus (use the same number for min and max if only one is given); otherwise null.
@@ -38,7 +42,8 @@ Reply with a JSON object only, with exactly these keys:
 - "visa_sponsorship": "yes" only if the posting explicitly offers visa or work-permit sponsorship; "no" if it says sponsorship is not available or candidates must already have the right to work there (citizenship, permanent residency, existing work permit, or a security clearance that requires citizenship); otherwise "not mentioned". Statements such as "a valid work permit is required for non-EU citizens", "applicants must be eligible to work in the UK", "no sponsorship" or "must be a US citizen" all mean "no". Generic equal-opportunity text about not discriminating by citizenship means nothing. Being on-site, in a given country or "must relocate" is not a visa statement.
 - "relocation": "yes" only if the posting explicitly offers relocation support or a relocation package; "no" if it explicitly rules it out; otherwise "not mentioned".
 - "visa_note": a few words quoting the relevant condition when visa or relocation is "yes" or "no" (e.g. "must hold UK right to work", "relocation package to Munich"), otherwise "".
-- "details": one short line with other notable stated facts: seniority, contract type, working hours, start date. No benefits, perks or culture statements. Use "" if none.
+- "perks": a JSON array of up to 4 notable stated benefits, short (e.g. "equity", "annual bonus", "30 days holiday", "4-day week", "relocation package"); no generic ones like "competitive salary" or "great team". Empty array if none.
+- "deadline": the application closing date if stated, short (e.g. "4 Jan 2027"); "" otherwise.
 Fill every key even when "relevant" is false. Apart from "company_about" and "tax_rate", only use information the posting states; never guess."""
 
 # Sentences worth keeping from the cut-off part of a very long posting.
@@ -95,15 +100,20 @@ class JobAnalyzer:
             "reason": _text(data.get("reason")),
             "company_about": _text(data.get("company_about")),
             "role": _text(data.get("role")),
+            "responsibilities": _list(data.get("responsibilities"))[:4],
+            "seniority": _text(data.get("seniority")),
+            "employment": _text(data.get("employment")),
             "experience": _text(data.get("experience")),
             "tech": _list(data.get("tech"))[:8],
+            "nice_to_have": _list(data.get("nice_to_have"))[:5],
             "requirements": _list(data.get("requirements"))[:3],
             "salary": salary,
             "take_home": _take_home(data.get("pay"), data.get("tax_rate")) if salary else "",
             "visa_sponsorship": _yes_no(data.get("visa_sponsorship")),
             "relocation": _yes_no(data.get("relocation")),
             "visa_note": _text(data.get("visa_note")),
-            "details": _text(data.get("details")),
+            "perks": _list(data.get("perks"))[:4],
+            "deadline": _text(data.get("deadline")),
         }
 
     def _chat(self, messages):
@@ -112,7 +122,7 @@ class JobAnalyzer:
             "messages": messages,
             "temperature": 0.2,
             "response_format": {"type": "json_object"},
-            "max_completion_tokens": 1500,
+            "max_completion_tokens": 2000,
         }
         if "gpt-oss" in self.model:
             # Reasoning tokens count against the token limit; keep them short.
@@ -226,7 +236,8 @@ def _shorten(description):
 
 # Working time used to turn day/hour rates into a monthly figure.
 PERIODS_PER_YEAR = {"year": 1, "month": 12, "day": 220, "hour": 1760}
-CURRENCY_SYMBOLS = {"GBP": "£", "EUR": "€", "USD": "$"}
+CURRENCY_SYMBOLS = {"GBP": "£", "EUR": "€", "USD": "$", "AUD": "A$", "NZD": "NZ$", "CAD": "C$",
+                    "SGD": "S$", "HKD": "HK$", "JPY": "¥", "INR": "₹", "CHF": "CHF "}
 
 
 def _take_home(pay, tax_rate):
