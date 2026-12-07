@@ -42,8 +42,7 @@ Reply with a JSON object only, with exactly these keys:
 - "pay_estimate": only when "salary" is "": your estimate of the typical base pay for this role, seniority, organisation and location, based on public salary data you know of for that country's local market (e.g. Glassdoor, Levels.fyi, national salary surveys, the organisation's published pay scales); be realistic and conservative, and do not apply US or Western European pay to other countries: an object {{"min": number, "max": number, "currency": ISO code, "period": "year", "country": the job's country}}; null if you cannot make a reasonable estimate.
 - "tax_rate": when "pay" or "pay_estimate" is given: an array [rate at min pay, rate at max pay] with the approximate percentage of gross pay a single employee with no dependants pays in income tax plus mandatory employee social contributions in that country at that pay level (e.g. [33, 41] for £100,000–£180,000 in the UK; about [27, 30] in Slovakia; [0, 0] in countries with no personal income tax such as the UAE, Saudi Arabia, Qatar, Bahrain or Kuwait); otherwise null.
 - "visa_sponsorship": "yes" only if the posting explicitly offers visa or work-permit sponsorship; "no" if it says sponsorship is not available or candidates must already have the right to work there (citizenship, permanent residency, existing work permit, or a security clearance that requires citizenship); otherwise "not mentioned". Statements such as "a valid work permit is required for non-EU citizens", "applicants must be eligible to work in the UK", "no sponsorship" or "must be a US citizen" all mean "no". Generic equal-opportunity text about not discriminating by citizenship means nothing. Being on-site, in a given country or "must relocate" is not a visa statement.
-- "relocation": "yes" only if the posting explicitly offers relocation support or a relocation package; "no" if it explicitly rules it out; otherwise "not mentioned".
-- "visa_note": a few words quoting the relevant condition when visa or relocation is "yes" or "no" (e.g. "must hold UK right to work", "relocation package to Munich"), otherwise "".
+- "visa_note": a few words quoting the relevant condition when "visa_sponsorship" is "yes" or "no" (e.g. "must hold UK right to work", "Skilled Worker visa available"), otherwise "".
 - "visa_outlook": only when "visa_sponsorship" is "not mentioned": your prediction "likely", "possible" or "unlikely" that this employer would sponsor a work visa for this role, based on the job description (seniority, scarce skills, language or clearance requirements, remote/on-site) and public information (whether the organisation is known to sponsor visas, e.g. as a licensed UK sponsor, and the country's skilled-worker schemes such as the EU Blue Card); otherwise "".
 - "visa_outlook_reason": only with "visa_outlook": the main reason in at most about 15 words; otherwise "".
 - "perks": a JSON array of up to 4 notable stated benefits, short (e.g. "equity", "annual bonus", "30 days holiday", "4-day week", "relocation package"); no generic ones like "competitive salary" or "great team". Empty array if none.
@@ -152,7 +151,6 @@ class JobAnalyzer:
             "salary_estimate": "" if salary else _pay_range(data.get("pay_estimate")),
             "take_home_estimate": "" if salary else _take_home(data.get("pay_estimate"), data.get("tax_rate")),
             "visa_sponsorship": _yes_no(data.get("visa_sponsorship")),
-            "relocation": _yes_no(data.get("relocation")),
             "visa_note": _text(data.get("visa_note")),
             "visa_outlook": visa_outlook,
             "visa_outlook_reason": _text(data.get("visa_outlook_reason")) if visa_outlook else "",
@@ -316,13 +314,20 @@ def _pay_numbers(pay):
         return None
 
 
+def _compact(amount, currency):
+    """e.g. €70k or 450,000 INR → 450k INR."""
+    text = f"{amount / 1000:,.0f}k" if amount >= 10000 else f"{amount:,.0f}"
+    symbol = CURRENCY_SYMBOLS.get(currency)
+    return f"{symbol}{text}" if symbol else f"{text} {currency}".strip()
+
+
 def _pay_range(pay):
-    """e.g. '£55,000–£70,000/year' from the model's pay estimate."""
+    """e.g. '£55k–£70k/year' from the model's pay estimate."""
     nums = _pay_numbers(pay)
     if not nums:
         return ""
     low, high, currency, period, _ = nums
-    amount = _money(low, currency) if low == high else f"{_money(low, currency)}–{_money(high, currency)}"
+    amount = _compact(low, currency) if low == high else f"{_compact(low, currency)}–{_compact(high, currency)}"
     return f"{amount}/{period}"
 
 
@@ -341,4 +346,4 @@ def _take_home(pay, tax_rate):
     net_high = high * per_year / 12 * (1 - rate_high / 100)
     amount = _money(net_low, currency) if abs(net_high - net_low) < 1 else f"{_money(net_low, currency)}–{_money(net_high, currency)}"
     rates = f"{rate_low:.0f}%" if rate_low == rate_high else f"{rate_low:.0f}–{rate_high:.0f}%"
-    return f"≈ {amount}/month after ~{rates} tax" + (f" in {country}" if country else "")
+    return f"≈ {amount}/month after tax (~{rates})"
