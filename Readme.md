@@ -45,9 +45,32 @@ LINKEDIN_USER_AGENT='<User-Agent of the browser that created the session>'
 # Fallback when the cookies above are not set
 LINKEDIN_EMAIL=
 LINKEDIN_PASSWORD=
+
+# Optional: AI filter + 3-4 line summary with any OpenAI-compatible API
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=openai/gpt-oss-120b
+LLM_API_KEY=<api key>
 ```
 
 Create the cookies from the same IP the bot runs on (for example, browse through
 `ssh -D 1080 <server>`), otherwise LinkedIn may revoke the session. Logging out of
 that browser session invalidates the cookies; when the log says the cookies were
 rejected, copy fresh ones into `.env` and restart the service.
+
+## AI filter and summary
+
+When `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` are set, every new job is sent to the model,
+which decides whether it matches the bot's criteria and writes a 3-4 line summary that is added
+to the Telegram post. Write the criteria in plain language per bot in `config/config.yaml`:
+
+```yaml
+  - name: 'HPC'
+    ai:
+      criteria: |
+        Keep the job only if High Performance Computing is a core part of the role ...
+```
+
+- Without `ai.criteria` a bot keeps every job and only adds the summary.
+- Without the `LLM_*` settings the bot posts as before, with no filter or summary.
+- Rejected jobs are remembered (table `<channel>_rejected` in `jobs.db`) so they are not checked again.
+- If the model or Telegram fails, the job is not marked as handled and is retried on the next run.

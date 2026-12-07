@@ -10,6 +10,9 @@ class Config:
         self.TELEGRAM_TOKEN = os.getenv('TELEGRAM_TOKEN')
         self.LINKEDIN_LI_AT = os.getenv('LINKEDIN_LI_AT')
         self.LINKEDIN_JSESSIONID = os.getenv('LINKEDIN_JSESSIONID')
+        self.LLM_BASE_URL = os.getenv('LLM_BASE_URL')
+        self.LLM_API_KEY = os.getenv('LLM_API_KEY')
+        self.LLM_MODEL = os.getenv('LLM_MODEL')
         if config_file is None:
             config_file = os.path.join(os.path.dirname(__file__), 'config.yaml')
         self._load_yaml_config(config_file)
@@ -23,6 +26,9 @@ class Config:
 
     def get_linkedin_cookies(self):
         return self.LINKEDIN_LI_AT, self.LINKEDIN_JSESSIONID
+
+    def get_llm_settings(self):
+        return self.LLM_BASE_URL, self.LLM_API_KEY, self.LLM_MODEL
 
     def get_bots_config(self):
         return self.BOTS

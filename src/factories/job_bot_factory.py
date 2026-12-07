@@ -2,6 +2,10 @@ from src.models.source import Source
 from src.models.channel import Channel
 from src.models.job_bot import JobBot
 import importlib
+import logging
+from lib.llm import JobAnalyzer
+
+logger = logging.getLogger(__name__)
 
 class JobBotFactory:
     def create_source(self, source_config):
@@ -27,4 +31,13 @@ class JobBotFactory:
         name = bot_config['name']
         sources = [self.create_source(src) for src in bot_config['from']]
         channels = [self.create_channel(ch) for ch in bot_config['to']]
-        return JobBot(name, sources, channels)
+        return JobBot(name, sources, channels, self.create_analyzer(bot_config))
+
+    def create_analyzer(self, bot_config):
+        # AI filter + summary, when an OpenAI-compatible model is configured in .env.
+        if not JobAnalyzer.is_configured():
+            logger.info(f"Bot {bot_config['name']}: no LLM configured, posting jobs without AI filter/summary")
+            return None
+        criteria = (bot_config.get('ai') or {}).get('criteria')
+        logger.info(f"Bot {bot_config['name']}: AI summary on, filter {'on' if criteria else 'off (no criteria)'}")
+        return JobAnalyzer(criteria)

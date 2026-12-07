@@ -1,31 +1,75 @@
 import logging
 from lib.database import ensure_table_exists, job_already_posted, save_posted_job
+from lib.llm import LLMError
 
 
 class JobBot:
-    def __init__(self, name, sources, channels):
+    def __init__(self, name, sources, channels, analyzer=None):
         self.name = name
         self.sources = sources
         self.channels = channels
+        self.analyzer = analyzer  # optional lib.llm.JobAnalyzer: AI filter + summary
         self.logger = logging.getLogger(self.name)
-        
+
     @staticmethod
     def _get_table_name(channel_name, channel_uid):
         return f"{channel_name}_{channel_uid}".replace('@', '').replace('-', '_')
-    
+
     def run(self):
         self.logger.info(f"Running job bot: {self.name}")
+        stats = {"posted": 0, "rejected": 0, "already_seen": 0, "errors": 0}
         for source, params in self.sources:
             jobs = source.fetch_jobs(**params)
             for job in jobs:
-                for channel in self.channels:
-                    table_name = self._get_table_name(channel.name, channel.uid)
-                    ensure_table_exists(table_name)
-                    if not job_already_posted(job.id, table_name):
-                        channel.post_txt(job.message())
-                        save_posted_job(job.id, table_name)
-                        self.logger.info(f"Posted job {job.id} to channel {table_name}")
-                    else:
-                        self.logger.info(f"Job {job.id} already posted to channel {table_name}")
+                try:
+                    self._handle_job(job, stats)
+                except Exception as e:
+                    # One bad job must not stop the run (or crash the service).
+                    stats["errors"] += 1
+                    self.logger.exception(f"Job {job.id} failed: {e}")
+        self.logger.info(f"Run finished: {stats}")
 
+    def _handle_job(self, job, stats):
+        # Channels that still need this job (not posted there and not rejected for it).
+        pending = []
+        for channel in self.channels:
+            table = self._get_table_name(channel.name, channel.uid)
+            rejected_table = f"{table}_rejected"
+            ensure_table_exists(table)
+            ensure_table_exists(rejected_table)
+            if job_already_posted(job.id, table) or job_already_posted(job.id, rejected_table):
+                continue
+            pending.append((channel, table, rejected_table))
 
+        if not pending:
+            stats["already_seen"] += 1
+            self.logger.info(f"Job {job.id} already handled")
+            return
+
+        summary = None
+        if self.analyzer:
+            try:
+                verdict = self.analyzer.analyze(job.title, job.company, job.location, job.description)
+            except LLMError as e:
+                # Not saved anywhere, so the next run tries this job again.
+                stats["errors"] += 1
+                self.logger.warning(f"AI check failed for job {job.id}, will retry next run: {e}")
+                return
+            if not verdict["relevant"]:
+                stats["rejected"] += 1
+                self.logger.info(f"Rejected job {job.id} ({job.title}): {verdict['reason']}")
+                for _, _, rejected_table in pending:
+                    save_posted_job(job.id, rejected_table)
+                return
+            self.logger.info(f"Accepted job {job.id} ({job.title}): {verdict['reason']}")
+            summary = verdict["summary"]
+
+        text = job.message(summary)
+        for channel, table, _ in pending:
+            if channel.post_txt(text):
+                save_posted_job(job.id, table)
+                stats["posted"] += 1
+                self.logger.info(f"Posted job {job.id} to channel {table}")
+            else:
+                stats["errors"] += 1
+                self.logger.warning(f"Posting job {job.id} to {table} failed; will retry next run")

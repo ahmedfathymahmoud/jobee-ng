@@ -34,6 +34,21 @@
 bots:
   - name: 'HPC'
     run_every: '115 minutes'
+    # AI filter + summary (needs LLM_BASE_URL, LLM_API_KEY, LLM_MODEL in .env).
+    # Plain-language rules the model uses to keep or drop each job.
+    ai:
+      criteria: |
+        Keep the job only if High Performance Computing is a core part of the role, for example:
+        HPC/supercomputing systems engineer or administrator, HPC cluster or infrastructure engineer
+        (schedulers like Slurm/PBS/LSF, parallel file systems, InfiniBand, GPU clusters),
+        HPC/research software engineer, parallel programming (MPI, OpenMP, CUDA) or performance
+        optimisation, AI/ML infrastructure on large GPU/HPC clusters, HPC solutions architect or
+        HPC-focused technical support or consulting.
+        Drop the job if:
+        - "HPC" means something else (e.g. Health Professions Council, high-pressure ..., HPC as a product code).
+        - HPC is only mentioned in passing (company boilerplate, nice-to-have) and the role is mainly something else.
+        - It is a sales, account management, recruiting, marketing or purely administrative role.
+        - It is an internship or student/thesis position.
     from:
       - LinkedIn:
           keywords: '"HPC"'
