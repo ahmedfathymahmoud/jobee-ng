@@ -70,7 +70,8 @@ class JobBot:
                 return
             if not verdict["relevant"]:
                 stats["rejected"] += 1
-                self.logger.info(f"Rejected job {job.id} ({job.title}): {verdict['reason']}")
+                step = "quick check" if verdict.get("screened_out") else "full check"
+                self.logger.info(f"Rejected job {job.id} ({job.title}) at {step}: {verdict['reason']}")
                 for _, _, rejected_table in pending:
                     save_posted_job(job.id, rejected_table)
                 return

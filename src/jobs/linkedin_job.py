@@ -79,6 +79,10 @@ class LinkedInJob(Job):
         return [row]
 
     VISA_ICONS = {"yes": "✅ Yes", "no": "❌ No", "not mentioned": "➖ Not mentioned"}
+    OUTLOOK_ICONS = {"likely": "🟢 likely", "possible": "🟡 possible", "unlikely": "🔴 unlikely"}
+    COMPANY_ICONS = {"company": "🏢", "startup": "🚀", "university": "🎓", "research institute": "🔬",
+                     "government": "🏛", "non-profit": "🤝", "recruitment agency": "🧲"}
+    DIVIDER = "───────────────"
 
     @property
     def country(self):
@@ -101,70 +105,81 @@ class LinkedInJob(Job):
         job = self._get_job_details()
         ai = ai or {}
         posted = datetime.fromtimestamp(int(job['listedAt']) / 1000, tz=timezone.utc)
+        bullet = lambda items: [f'  • {escape(i)}' for i in items]
 
-        # Header: the facts people scan first.
+        # ── Header: who and what
         lines = [f'💼 <b>{escape(self.title)}</b>']
         if self.company:
-            company = f'🏢 <b>{escape(self.company)}</b>'
+            kind = ai.get("company_type", "")
+            icon = self.COMPANY_ICONS.get(kind.lower(), "🏢")
+            lines.append(f'{icon} <b>{escape(self.company)}</b>' + (f' · <i>{escape(kind)}</i>' if kind else ''))
             if ai.get("company_about"):
-                company += f' — {escape(ai["company_about"])}'
-            lines.append(company)
+                lines.append(f'<i>{escape(ai["company_about"])}</i>')
+
+        # ── Key facts card
+        card = []
         place = escape(self.location)
         if self.workplace:
-            place += f' · <i>{self.workplace}</i>'
-        lines.append(f'📍 {place}')
+            place += f' · {self.workplace}'
+        card.append(f'📍 {place}')
         level = " · ".join(escape(x) for x in (ai.get("seniority"), ai.get("employment")) if x)
         if level:
-            lines.append(f'🏷 {level}')
+            card.append(f'🏷 {level}')
         if ai.get("salary"):
-            lines.append(f'💰 <b>{escape(ai["salary"])}</b>')
+            card.append(f'💰 <b>{escape(ai["salary"])}</b>')
             if ai.get("take_home"):
-                lines.append(f'   ↳ <i>Take-home {escape(ai["take_home"])} (rough estimate)</i>')
+                card.append(f'      ↳ <i>take-home {escape(ai["take_home"])}</i>')
+        elif ai.get("salary_estimate"):
+            card.append(f'💰 Not stated · <b>~{escape(ai["salary_estimate"])}</b> <i>(AI estimate)</i>')
+            if ai.get("take_home_estimate"):
+                card.append(f'      ↳ <i>take-home {escape(ai["take_home_estimate"])}</i>')
+        if ai:
+            visa = self.VISA_ICONS.get(ai.get("visa_sponsorship"), "➖ Not mentioned")
+            if ai.get("visa_outlook"):
+                visa = f'➖ Not stated · {self.OUTLOOK_ICONS[ai["visa_outlook"]]} <i>(AI guess)</i>'
+            card.append(f'🛂 Visa sponsorship: {visa}')
+            if ai.get("visa_outlook_reason"):
+                card.append(f'      ↳ <i>{escape(ai["visa_outlook_reason"])}</i>')
+            card.append(f'✈️ Relocation: {self.VISA_ICONS.get(ai.get("relocation"), "➖ Not mentioned")}')
+            if ai.get("visa_note"):
+                card.append(f'      ↳ <i>{escape(ai["visa_note"])}</i>')
+        lines += ['', *card]
 
-        # The role.
+        # ── The role
         if ai.get("role") or ai.get("responsibilities"):
-            lines += ['', '📝 <b>The role</b>']
+            lines += ['', self.DIVIDER, '📝 <b>THE ROLE</b>']
             if ai.get("role"):
                 lines.append(escape(ai["role"]))
             if ai.get("responsibilities"):
                 tasks = "\n".join(f'• {escape(r)}' for r in ai["responsibilities"])
                 lines.append(f'<blockquote expandable><b>What you\'ll do</b>\n{tasks}</blockquote>')
 
-        # What they ask for.
+        # ── Requirements
         needs = []
         if ai.get("experience"):
-            needs.append(f'🎓 {escape(ai["experience"])}')
+            needs.append(f'🎓 <b>Experience:</b> {escape(ai["experience"])}')
         if ai.get("tech"):
             needs.append(f'🛠 <b>Must-have:</b> {" · ".join(escape(t) for t in ai["tech"])}')
         if ai.get("nice_to_have"):
             needs.append(f'➕ <b>Nice to have:</b> {" · ".join(escape(t) for t in ai["nice_to_have"])}')
-        for r in ai.get("requirements") or []:
-            needs.append(f'📋 {escape(r)}')
+        if ai.get("requirements"):
+            needs.append('📋 <b>Also:</b>')
+            needs += bullet(ai["requirements"])
         if needs:
-            lines += ['', '🎯 <b>Requirements</b>'] + needs
+            lines += ['', self.DIVIDER, '🎯 <b>REQUIREMENTS</b>', *needs]
 
-        # Moving there.
-        if ai:
-            lines += [
-                '',
-                '🌍 <b>Visa &amp; relocation</b>',
-                f'🛂 Visa sponsorship: {self.VISA_ICONS.get(ai.get("visa_sponsorship"), "➖ Not mentioned")}',
-                f'✈️ Relocation: {self.VISA_ICONS.get(ai.get("relocation"), "➖ Not mentioned")}',
-            ]
-            if ai.get("visa_note"):
-                lines.append(f'<i>{escape(ai["visa_note"])}</i>')
-
-        # Extras and dates.
-        extras = []
+        # ── Perks and dates
+        footer = []
         if ai.get("perks"):
-            extras.append(f'🎁 <b>Perks:</b> {" · ".join(escape(p) for p in ai["perks"])}')
+            footer.append(f'🎁 <b>Perks:</b> {" · ".join(escape(p) for p in ai["perks"])}')
+        dates = f'🗓 Posted {posted.strftime("%-d %b %Y")}'
         if ai.get("deadline"):
-            extras.append(f'⏳ <b>Apply by:</b> {escape(ai["deadline"])}')
-        extras.append(f'🗓 Posted {posted.strftime("%-d %b %Y, %H:%M")} UTC')
-        lines += [''] + extras
+            dates += f' · ⏳ <b>Apply by {escape(ai["deadline"])}</b>'
+        footer.append(dates)
+        lines += ['', self.DIVIDER, *footer]
 
         label, url = self._apply_info(job)
-        lines += ['', f'👉 <a href="{escape(url, quote=True)}">{label}</a>']
+        lines += ['', f'👉 <a href="{escape(url, quote=True)}"><b>{label}</b></a>']
         tags = self.hashtags(tag, ai)
         if tags:
             lines += ['', tags]

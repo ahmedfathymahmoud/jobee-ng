@@ -50,6 +50,8 @@ LINKEDIN_PASSWORD=
 LLM_BASE_URL=https://api.groq.com/openai/v1
 LLM_MODEL=openai/gpt-oss-120b
 LLM_API_KEY=<api key>
+# Optional cheaper model for a quick first keep/drop check (has its own rate limits on Groq)
+LLM_SCREEN_MODEL=openai/gpt-oss-20b
 ```
 
 Create the cookies from the same IP the bot runs on (for example, browse through
@@ -75,6 +77,12 @@ The model only extracts the pay and an approximate tax rate; the take-home figur
 ```
 
 - Without `ai.criteria` a bot keeps every job and only adds the summary.
+- With `LLM_SCREEN_MODEL` set, a cheap model first drops jobs that are clearly outside the criteria
+  (it sees the title and the start of the description); only the rest get the full check and summary.
+  This saves most of the main model's daily token budget.
+- When the posting states no salary or nothing about visas, the post shows the model's estimate of
+  typical pay and whether the employer is likely to sponsor a visa, clearly labelled as AI estimates.
+  They come from the model's general knowledge (no live Glassdoor lookup) and can be wrong.
 - `exclude_locations` (a list of words, e.g. `Israel`) drops jobs whose location contains any of them, before the AI check.
 - Without the `LLM_*` settings the bot posts as before, with no filter or summary.
 - Rejected jobs are remembered (table `<channel>_rejected` in `jobs.db`) so they are not checked again.

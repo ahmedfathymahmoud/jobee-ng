@@ -13,6 +13,8 @@ class Config:
         self.LLM_BASE_URL = os.getenv('LLM_BASE_URL')
         self.LLM_API_KEY = os.getenv('LLM_API_KEY')
         self.LLM_MODEL = os.getenv('LLM_MODEL')
+        # Optional cheaper model for the first keep/drop check (defaults to LLM_MODEL).
+        self.LLM_SCREEN_MODEL = os.getenv('LLM_SCREEN_MODEL')
         if config_file is None:
             config_file = os.path.join(os.path.dirname(__file__), 'config.yaml')
         self._load_yaml_config(config_file)

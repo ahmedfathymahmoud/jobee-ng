@@ -40,5 +40,9 @@ class JobBotFactory:
             logger.info(f"Bot {bot_config['name']}: no LLM configured, posting jobs without AI filter/summary")
             return None
         criteria = (bot_config.get('ai') or {}).get('criteria')
-        logger.info(f"Bot {bot_config['name']}: AI summary on, filter {'on' if criteria else 'off (no criteria)'}")
-        return JobAnalyzer(criteria)
+        analyzer = JobAnalyzer(criteria)
+        logger.info(f"Bot {bot_config['name']}: AI summary on ({analyzer.model}), filter {'on' if criteria else 'off (no criteria)'}"
+                    + (f", quick check with {analyzer.screen_model}" if analyzer.screen_model and criteria else ""))
+        if not criteria:
+            analyzer.screen_model = None  # nothing to screen against
+        return analyzer
