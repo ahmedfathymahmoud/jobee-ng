@@ -28,6 +28,7 @@ Reply with a JSON object only, with exactly these keys:
 - "relevant": true if the posting matches the criteria, otherwise false
 - "reason": one short sentence explaining the decision
 - "company_type": what kind of organisation posts the job: one of "Company", "Startup", "University", "Research institute", "Government", "Non-profit", "Recruitment agency".
+- "company_tagline": what the organisation does in at most 6 words (e.g. "Chip-design software (EDA)", "National science agency", "GPU cloud provider").
 - "company_about": two short sentences (at most about 40 words) on what the organisation does: its industry or research field, its main products, services or research areas, and who its customers or users are, from the posting or well-known public facts. If it is a recruitment agency hiring for a client, describe the client as far as the posting reveals. "" if unknown.
 - "company_facts": a JSON array of up to 3 short well-known facts that help a job seeker judge the employer, e.g. "HQ: Sunnyvale, USA", "~20,000 employees", "Listed on NASDAQ", "Founded 1986", "Part of the University of Edinburgh". Only facts you are confident about; empty array if none.
 - "role": one line (at most about 20 words) on what the person will actually do. Do not repeat the title, company or location.
@@ -43,7 +44,7 @@ Reply with a JSON object only, with exactly these keys:
 - "pay_estimate": only when "salary" is "": your estimate of the typical base pay for this role, seniority, organisation and location, based on public salary data you know of for that country's local market (e.g. Glassdoor, Levels.fyi, national salary surveys, the organisation's published pay scales); be realistic and conservative, and do not apply US or Western European pay to other countries: an object {{"min": number, "max": number, "currency": ISO code, "period": "year", "country": the job's country}}; null if you cannot make a reasonable estimate.
 - "pay_estimate_basis": only with "pay_estimate": what the estimate is based on in at most about 20 words (e.g. "Typical Lisbon range for senior Linux/HPC engineers; large US tech firms pay above local average"); otherwise "".
 - "pay_estimate_confidence": only with "pay_estimate": "low", "medium" or "high"; otherwise "".
-- "tax_rate": when "pay" or "pay_estimate" is given: an array [rate at min pay, rate at max pay] with the approximate percentage of gross pay a single employee with no dependants pays in income tax plus mandatory employee social contributions in that country at that pay level (e.g. [33, 41] for £100,000–£180,000 in the UK; about [27, 30] in Slovakia; [0, 0] in countries with no personal income tax such as the UAE, Saudi Arabia, Qatar, Bahrain or Kuwait); otherwise null.
+- "tax_rate": when "pay" or "pay_estimate" is given: an array [rate at min pay, rate at max pay] with the approximate AVERAGE (effective) percentage of gross pay — total deductions divided by gross, never the top marginal rate — a single employee with no dependants pays in income tax plus mandatory employee social contributions in that country at that pay level (e.g. [33, 41] for £100,000–£180,000 in the UK; about [27, 30] in Slovakia; [0, 0] in countries with no personal income tax such as the UAE, Saudi Arabia, Qatar, Bahrain or Kuwait); otherwise null.
 - "visa_sponsorship": "yes" only if the posting explicitly offers visa or work-permit sponsorship; "no" if it says sponsorship is not available or candidates must already have the right to work there (citizenship, permanent residency, existing work permit, or a security clearance that requires citizenship); otherwise "not mentioned". Statements such as "a valid work permit is required for non-EU citizens", "applicants must be eligible to work in the UK", "no sponsorship" or "must be a US citizen" all mean "no". Generic equal-opportunity text about not discriminating by citizenship means nothing. Being on-site, in a given country or "must relocate" is not a visa statement.
 - "visa_note": a few words quoting the relevant condition when "visa_sponsorship" is "yes" or "no" (e.g. "must hold UK right to work", "Skilled Worker visa available"), otherwise "".
 - "visa_outlook": only when "visa_sponsorship" is "not mentioned": your prediction "likely", "possible" or "unlikely" that this employer would sponsor a work visa for this role, based on the job description (seniority, scarce skills, language or clearance requirements, remote/on-site) and public information (whether the organisation is known to sponsor visas, e.g. as a licensed UK sponsor, and the country's skilled-worker schemes such as the EU Blue Card); otherwise "".
@@ -142,6 +143,7 @@ class JobAnalyzer:
             "reason": _text(data.get("reason")),
             "screened_out": False,
             "company_type": _text(data.get("company_type")),
+            "company_tagline": _text(data.get("company_tagline")),
             "company_about": _text(data.get("company_about")),
             "company_facts": _list(data.get("company_facts"))[:3],
             "role": _text(data.get("role")),
@@ -153,11 +155,10 @@ class JobAnalyzer:
             "nice_to_have": _list(data.get("nice_to_have"))[:5],
             "requirements": _list(data.get("requirements"))[:3],
             "salary": salary,
-            "take_home": _take_home(data.get("pay"), data.get("tax_rate")) if salary else "",
             "salary_estimate": "" if salary else _pay_range(data.get("pay_estimate")),
-            "take_home_estimate": "" if salary else _take_home(data.get("pay_estimate"), data.get("tax_rate")),
             "pay_estimate_basis": "" if salary else _text(data.get("pay_estimate_basis")),
             "pay_estimate_confidence": "" if salary else _text(data.get("pay_estimate_confidence")).lower(),
+            "tax_rate_text": _rate_text(data.get("tax_rate")) if (salary or data.get("pay_estimate")) else "",
             "net_monthly": _net_monthly(data.get("pay") if salary else data.get("pay_estimate"), data.get("tax_rate")),
             "living": _living(data.get("living_costs"), source="AI estimate"),
             "visa_sponsorship": _yes_no(data.get("visa_sponsorship")),
@@ -342,6 +343,19 @@ def _pay_range(pay):
     return f"{amount}/{period}"
 
 
+def _rate_text(tax_rate):
+    try:
+        low, high = (float(r) for r in (list(tax_rate) * 2)[:2])
+    except (TypeError, ValueError):
+        return ""
+    return f"{low:.0f}%" if low == high else f"{low:.0f}–{high:.0f}%"
+
+
+def money_range(low, high, currency):
+    """e.g. €4,200–€4,900, or €4,200 when both ends are about the same."""
+    return money(low, currency) if abs(high - low) < 50 else f"{money(low, currency)}–{money(high, currency)}"
+
+
 def _net_monthly(pay, tax_rate):
     """(low, high, currency) monthly net pay, for comparing with living costs; None if unknown."""
     nums = _pay_numbers(pay)
@@ -353,7 +367,8 @@ def _net_monthly(pay, tax_rate):
         return None
     low, high, currency, period, _ = nums
     per_year = PERIODS_PER_YEAR[period]
-    return (low * per_year / 12 * (1 - rate_low / 100), high * per_year / 12 * (1 - rate_high / 100), currency)
+    nets = sorted((low * per_year / 12 * (1 - rate_low / 100), high * per_year / 12 * (1 - rate_high / 100)))
+    return (nets[0], nets[1], currency)
 
 
 def _living(costs, source):
@@ -374,21 +389,3 @@ def _living(costs, source):
 def money(amount, currency):
     """Public formatter, e.g. €1,300 or 4,500 SAR."""
     return _money(amount, currency)
-
-
-def _take_home(pay, tax_rate):
-    """Monthly net pay range from the model's pay numbers and estimated tax rates, e.g. '≈ £5,600–£8,900/month'."""
-    nums = _pay_numbers(pay)
-    try:
-        rate_low, rate_high = (float(r) for r in (list(tax_rate) * 2)[:2])
-    except (TypeError, ValueError):
-        return ""
-    if not nums or not (0 <= rate_low < 80 and 0 <= rate_high < 80):
-        return ""
-    low, high, currency, period, country = nums
-    per_year = PERIODS_PER_YEAR[period]
-    net_low = low * per_year / 12 * (1 - rate_low / 100)
-    net_high = high * per_year / 12 * (1 - rate_high / 100)
-    amount = _money(net_low, currency) if abs(net_high - net_low) < 1 else f"{_money(net_low, currency)}–{_money(net_high, currency)}"
-    rates = f"{rate_low:.0f}%" if rate_low == rate_high else f"{rate_low:.0f}–{rate_high:.0f}%"
-    return f"≈ {amount}/month after tax (~{rates})"
